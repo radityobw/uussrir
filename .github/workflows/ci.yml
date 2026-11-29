@@ -38,11 +38,11 @@ jobs:
         run: pwsh -NoProfile -File .agents/skills/anti-ai-slop-editorial/scripts/check_ai_slop.ps1
 
       - name: Run Trivy secret & misconfiguration scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           scanners: secret,misconfig
           severity: HIGH,CRITICAL
           exit-code: 1
-          skip-dirs: node_modules,dist,.turbo
+          skip-dirs: node_modules,dist,.turbo,.cf-assets

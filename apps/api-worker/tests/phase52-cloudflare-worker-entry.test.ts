@@ -261,6 +261,8 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     const ciYml = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', 'ci.yml'), 'utf8');
     expect(ciYml).toContain('branches: [main, dev]');
     expect(ciYml).not.toContain('version: 9');
+    expect(ciYml).not.toContain('aquasecurity/trivy-action@0.28.0');
+    expect(ciYml).toContain('aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25');
 
     const deployYml = fs.readFileSync(
       path.join(ROOT_DIR, '.github', 'workflows', 'deploy-cloudflare.yml'),
