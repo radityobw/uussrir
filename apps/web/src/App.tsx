@@ -78,6 +78,7 @@ import { clearNativeSecureSession } from './lib/secure-storage';
 import {
   ApiProblemError,
   changePasswordApi,
+  getAuthMeApi,
   getStudentOverviewApi,
   joinLiveSessionApi,
   listStudentAssessmentsApi,
@@ -135,6 +136,9 @@ function getPortfolioUrl(): string {
     const { hostname, protocol } = window.location;
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return `${protocol}//${hostname}:4321/`;
+    }
+    if (hostname === 'stg-app.uussrir.my.id') {
+      return 'https://stg.uussrir.my.id/';
     }
   }
   return 'https://uussrir.my.id/';
@@ -253,6 +257,7 @@ function StudentDashboardOverview({
   const [studentAssessments, setStudentAssessments] = useState<StudentAssessmentItem[]>([]);
   const [startingAssessmentId, setStartingAssessmentId] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [quizErr, setQuizErr] = useState<string | null>(null);
   const [pwdOpen, setPwdOpen] = useState(false);
   const [showStudentPwd, setShowStudentPwd] = useState(false);
@@ -265,10 +270,6 @@ function StudentDashboardOverview({
   const handleStudentLogoutOthers = async () => {
     setStuPwdMsg(null);
     setStuPwdErr(null);
-    if (identity?.isPreview) {
-      setStuPwdMsg('Semua perangkat lain dikeluarkan, sesi aktif tetap terjaga (Mode Contoh).');
-      return;
-    }
     setStuRevokingOther(true);
     try {
       await logoutOtherSessionsApi();
@@ -300,6 +301,7 @@ function StudentDashboardOverview({
 
   const loadStudentDashboard = useCallback(async () => {
     setRetrying(true);
+    setLoadError(null);
     try {
       const [overviewRes, gradesRes, assessmentsRes] = await Promise.allSettled([
         getStudentOverviewApi(),
@@ -317,21 +319,7 @@ function StudentDashboardOverview({
           isPreview: false,
         });
       } else {
-        onIdentityLoaded({
-          fullName: 'Siti Aminah',
-          studentCode: '20260801',
-          isPreview: true,
-        });
-        setEnrollments([{ id: 'prev-e1', className: '8A', academicYearLabel: '2026/2027', status: 'active' }]);
-        setAnnouncements([
-          {
-            id: 'prev-a1',
-            classId: null,
-            title: 'Persiapan Materi Descriptive Text',
-            body: 'Buka menu Materi Belajar untuk mengulang kosakata kelas sebelum kuis dimulai.',
-            createdAt: '2026-11-28T08:00:00Z',
-          },
-        ]);
+        setLoadError('Sesi Portal Siswa belum terhubung ke server.');
       }
 
       if (gradesRes.status === 'fulfilled') {
@@ -343,19 +331,7 @@ function StudentDashboardOverview({
       if (assessmentsRes.status === 'fulfilled') {
         setStudentAssessments(assessmentsRes.value);
       } else {
-        setStudentAssessments([
-          {
-            id: 'prev-duolingo-8a',
-            title: 'Latihan Interaktif Bahasa Inggris Kelas 8A (Ala Duolingo)',
-            category: 'practice',
-            mode: 'practice',
-            classId: 'prev-c8a',
-            className: '8A',
-            academicYearLabel: '2026/2027 Semester 1',
-            durationMinutes: 20,
-            questionCount: 2,
-          },
-        ]);
+        setStudentAssessments([]);
       }
     } finally {
       setRetrying(false);
@@ -368,43 +344,6 @@ function StudentDashboardOverview({
 
   const handleStartClassQuiz = async (ass: StudentAssessmentItem) => {
     setQuizErr(null);
-    if (identity?.isPreview) {
-      onStartExam({
-        attemptId: `prev-stu-${ass.id}`,
-        title: ass.title,
-        mode: ass.mode,
-        remainingSeconds: Math.max(300, ass.durationMinutes * 60),
-        questions: [
-          {
-            id: 'prev-iq1',
-            type: 'word_arrangement',
-            prompt: 'Susun kata berikut menjadi kalimat Bahasa Inggris yang tepat:',
-            points: 50,
-            options: [
-              { id: 'w1', label: 'Masjid' },
-              { id: 'w2', label: 'Agung' },
-              { id: 'w3', label: 'is' },
-              { id: 'w4', label: 'historic' },
-              { id: 'w5', label: 'was' },
-            ],
-            explanation: 'Simple Present Tense memakai "is" untuk fakta sejarah saat ini.',
-          },
-          {
-            id: 'prev-iq2',
-            type: 'multiple_choice',
-            prompt: 'Choose the best greeting before entering the classroom:',
-            points: 50,
-            options: [
-              { id: 'a', label: 'Good morning, Maam' },
-              { id: 'b', label: 'Good night, Maam' },
-              { id: 'c', label: 'Goodbye forever' },
-            ],
-            explanation: 'Sapaan pagi hari di kelas memakai "Good morning".',
-          },
-        ],
-      });
-      return;
-    }
     setStartingAssessmentId(ass.id);
     try {
       const started = await startStudentAttemptApi(ass.id);
@@ -435,18 +374,13 @@ function StudentDashboardOverview({
           <h2 className="font-display text-lg font-bold text-[#0D3B66]">
             Selamat belajar, {displayName}
           </h2>
-          {identity?.isPreview && (
-            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEF6E2] px-3 py-1 text-xs font-semibold text-[#7A5A12]">
-              Mode Contoh
-            </span>
-          )}
         </div>
         <p className="mt-1 text-sm text-[#4B586B]">
           Akun belajar ini dijaga privasinya dengan izin orang tua/wali dan hanya menampilkan materi kelas Anda.
         </p>
-        {identity?.isPreview && (
+        {loadError && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D5A3] bg-[#FEF9EA] px-3.5 py-2.5 text-xs text-[#7A5A12]">
-            <span>Menampilkan data contoh karena sesi Portal Siswa belum tersambung ke server.</span>
+            <span>{loadError}</span>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -663,8 +597,20 @@ function StudentDashboardOverview({
   );
 }
 
+type AuthSessionUser = {
+  id: string;
+  workspaceId: string;
+  role: string;
+  username: string;
+  displayName: string;
+  mfaEnabled: boolean;
+};
+
 export default function App() {
   const [route, setRoute] = useState<RoutePath>(() => normalizeRoute(window.location.pathname));
+  const [authUser, setAuthUser] = useState<AuthSessionUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [postLoginRoute, setPostLoginRoute] = useState<RoutePath | null>(null);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -713,29 +659,88 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (route === '/student/materials' && !studentIdentity) {
-      getStudentOverviewApi()
-        .then((res) => {
+    let active = true;
+    const verifyInitialSession = async () => {
+      try {
+        const res = await getAuthMeApi();
+        if (!active) return;
+        setAuthUser(res.user);
+        if (res.user.role === 'student') {
+          setStudentIdentity({
+            fullName: res.user.displayName || res.user.username,
+            studentCode: res.user.username,
+            isPreview: false,
+          });
+        }
+      } catch {
+        if (!active) return;
+        setAuthUser(null);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    };
+    void verifyInitialSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const isTeacherRoute = route.startsWith('/teacher');
+  const isStudentPortalRoute = route === '/student/dashboard' || route === '/student/materials';
+
+  useEffect(() => {
+    if (authLoading) return;
+    if ((isTeacherRoute || isStudentPortalRoute) && !authUser) {
+      setPostLoginRoute(route);
+      window.history.replaceState({}, '', '/login');
+      setRoute('/login');
+      return;
+    }
+    if (isTeacherRoute && authUser && authUser.role !== 'owner') {
+      window.history.replaceState({}, '', '/student/dashboard');
+      setRoute('/student/dashboard');
+      return;
+    }
+    if (isStudentPortalRoute && authUser && authUser.role === 'owner') {
+      window.history.replaceState({}, '', '/teacher/dashboard');
+      setRoute('/teacher/dashboard');
+      return;
+    }
+    if (route === '/login' && authUser) {
+      const target = authUser.role === 'owner' ? '/teacher/dashboard' : '/student/dashboard';
+      window.history.replaceState({}, '', target);
+      setRoute(target);
+    }
+  }, [authLoading, authUser, isStudentPortalRoute, isTeacherRoute, route]);
+
+  useEffect(() => {
+    if (route === '/student/materials' && authUser && authUser.role !== 'owner' && !studentIdentity) {
+      const loadStudentMaterialIdentity = async () => {
+        try {
+          const res = await getStudentOverviewApi();
           setStudentIdentity({
             fullName: res.student?.fullName || res.user?.displayName || 'Siswa',
             studentCode: res.student?.studentCode || res.user?.username || '-',
             isPreview: false,
           });
-        })
-        .catch(() => {
-          setStudentIdentity({
-            fullName: 'Siti Aminah',
-            studentCode: '20260801',
-            isPreview: true,
-          });
-        });
+        } catch {
+          setStudentIdentity(null);
+        }
+      };
+      void loadStudentMaterialIdentity();
     }
-  }, [route, studentIdentity]);
+  }, [authUser, route, studentIdentity]);
 
   const handleLogout = async () => {
-    await logoutApi().catch(() => undefined);
+    try {
+      await logoutApi();
+    } catch {
+      // Tetap bersihkan state lokal meskipun server sedang offline
+    }
     wipeOfflineDraftsOnLogout();
     clearNativeSecureSession();
+    setAuthUser(null);
+    setPostLoginRoute(null);
     setStudentIdentity(null);
     setIdentifier('');
     setPassword('');
@@ -763,13 +768,26 @@ export default function App() {
       }
     };
     const onWorkspaceMutated = () => setWorkspaceRevision((v) => v + 1);
+    const onAuthExpired = () => {
+      setAuthUser(null);
+      setStudentIdentity(null);
+      setLoginError('Sesi masuk Anda telah berakhir. Silakan masuk kembali.');
+      const cur = normalizeRoute(window.location.pathname);
+      if (cur.startsWith('/teacher') || cur === '/student/dashboard' || cur === '/student/materials') {
+        setPostLoginRoute(cur);
+        window.history.replaceState({}, '', '/login');
+        setRoute('/login');
+      }
+    };
     window.addEventListener('popstate', onPop);
     window.addEventListener('keydown', onKey);
     window.addEventListener('uussrir:workspace-mutated', onWorkspaceMutated);
+    window.addEventListener('uussrir:auth-expired', onAuthExpired);
     return () => {
       window.removeEventListener('popstate', onPop);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('uussrir:workspace-mutated', onWorkspaceMutated);
+      window.removeEventListener('uussrir:auth-expired', onAuthExpired);
     };
   }, []);
 
@@ -796,6 +814,7 @@ export default function App() {
         setLoginError(data.detail ?? 'Gagal masuk. Periksa kembali identitas dan sandi.');
         return;
       }
+      setAuthUser(data.user);
       if (data.user.role === 'student') {
         setStudentIdentity({
           fullName: data.user.displayName || data.user.username,
@@ -809,7 +828,14 @@ export default function App() {
       setShowLoginPassword(false);
       setTotpCode('');
       setMfaPrompt(false);
-      navigate(data.user.role === 'owner' ? '/teacher/dashboard' : '/student/dashboard');
+      const roleDefault: RoutePath = data.user.role === 'owner' ? '/teacher/dashboard' : '/student/dashboard';
+      const resumeAllowed =
+        postLoginRoute &&
+        ((data.user.role === 'owner' && postLoginRoute.startsWith('/teacher')) ||
+          (data.user.role !== 'owner' && postLoginRoute.startsWith('/student')));
+      const nextTarget = resumeAllowed ? postLoginRoute : roleDefault;
+      setPostLoginRoute(null);
+      navigate(nextTarget);
     } catch {
       setLoginError('Layanan masuk sedang belum tersambung. Mohon tunggu sebentar lalu coba masuk kembali.');
     }
@@ -843,29 +869,17 @@ export default function App() {
         setJoinNotice(err.message);
         return;
       }
-      setActiveExam({
-        attemptId: `prev-${clean}`,
-        title: `Pratinjau Kuis Live PIN ${clean}`,
-        mode: 'standard',
-        remainingSeconds: 900,
-        questions: [
-          {
-            id: 'q1',
-            type: 'multiple_choice',
-            prompt: 'Complete the sentence: She ___ English every Monday.',
-            points: 100,
-            options: [
-              { id: 'a', label: 'study' },
-              { id: 'b', label: 'studies' },
-              { id: 'c', label: 'studying' },
-            ],
-          },
-        ],
-      });
-      window.history.pushState({}, '', `/exam/prev-${clean}`);
-      setRoute('/exam/:attemptId');
+      setJoinNotice('Tidak dapat terhubung ke ruang kuis saat ini. Periksa koneksi internet lalu coba lagi.');
     }
   };
+
+  if (authLoading && (isTeacherRoute || isStudentPortalRoute)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4">
+        <RouteLoadingFallback />
+      </div>
+    );
+  }
 
   if (route === '/exam/:attemptId') {
     const attemptId = activeExam?.attemptId ?? (window.location.pathname.slice(6).split('/')[0] || 'prev-exam');
@@ -918,7 +932,7 @@ export default function App() {
                 maxLength={6}
                 value={roomPin}
                 onChange={(e) => setRoomPin(e.target.value.replace(/\D/g, ''))}
-                placeholder="849217"
+                placeholder="Contoh: 123456"
                 className="font-mono-code mt-1.5 min-h-[52px] w-full rounded-xl border border-[#C4B7A0] bg-[#FAF8F5] px-4 py-3 text-center text-2xl font-semibold tracking-[0.35em] text-[#0D3B66] focus:border-[#0D3B66] focus:outline-none"
               />
             </div>
@@ -966,7 +980,7 @@ export default function App() {
     );
   }
 
-  if (route.startsWith('/teacher')) {
+  if (route.startsWith('/teacher') && authUser?.role === 'owner') {
     const activeTitle = PAGE_TITLE[route] ?? 'Beranda';
     const renderNavSections = (compact: boolean) => (
       <nav className="mt-4 space-y-4" aria-label="Menu Utama Guru">
@@ -1375,7 +1389,7 @@ export default function App() {
     );
   }
 
-  if (route.startsWith('/student')) {
+  if (isStudentPortalRoute && authUser && authUser.role !== 'owner') {
     return (
       <div className="min-h-screen bg-[#FAF8F5] p-4 pb-24 sm:p-6 md:pb-6">
         <div className="mx-auto max-w-4xl space-y-5">
@@ -1611,22 +1625,7 @@ export default function App() {
               Halaman Profil
             </a>
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/teacher/dashboard')}
-              className="cursor-pointer text-[#4B586B] hover:text-[#0D3B66]"
-            >
-              Lihat Ruang Guru
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/student/dashboard')}
-              className="cursor-pointer text-[#4B586B] hover:text-[#0D3B66]"
-            >
-              Lihat Portal Siswa
-            </button>
-          </div>
+          <span className="text-[#6E7A8A]">SMP Negeri 4 Kota Serang</span>
         </div>
       </div>
     </div>

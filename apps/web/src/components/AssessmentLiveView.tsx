@@ -2338,15 +2338,17 @@ export function AssessmentLiveView() {
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               {(() => {
-                const activePin = projectorSnap?.roomPin ?? activeSession?.roomPin ?? '849217';
-                const joinUrl = toLocalClickableUrl(`/join?pin=${activePin}`, `https://uussrir.my.id/join?pin=${activePin}`);
+                const activePin = projectorSnap?.roomPin ?? activeSession?.roomPin ?? '';
+                const joinUrl = activePin
+                  ? toLocalClickableUrl(`/join?pin=${activePin}`, `https://uussrir.my.id/join?pin=${activePin}`)
+                  : toLocalClickableUrl('/join', 'https://uussrir.my.id/join');
                 const qr = generateQrMatrix(joinUrl);
                 return (
                   <div className="flex items-center gap-3 rounded-2xl border border-[#C79A3A] bg-white p-2.5">
                     <svg
                       viewBox={`-2 -2 ${qr.length + 4} ${qr.length + 4}`}
                       shapeRendering="crispEdges"
-                      aria-label={`Kode QR gabung ruang PIN ${activePin}`}
+                      aria-label={activePin ? `Kode QR gabung ruang PIN ${activePin}` : 'Kode QR halaman gabung ruang kuis'}
                       className="h-24 w-24 shrink-0"
                     >
                       <rect x={-2} y={-2} width={qr.length + 4} height={qr.length + 4} fill="#FFFFFF" />

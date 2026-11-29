@@ -84,6 +84,9 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/v1/auth/') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('uussrir:auth-expired'));
+    }
     const errBody = (await res.json().catch(() => null)) as {
       code?: string;
       detail?: string;
@@ -165,6 +168,9 @@ export function toLocalClickableUrl(path: string, fallbackUrl: string): string {
     const { hostname, origin } = window.location;
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return `${origin}${path}`;
+    }
+    if (hostname === 'stg-app.uussrir.my.id' && fallbackUrl.startsWith('https://uussrir.my.id')) {
+      return fallbackUrl.replace('https://uussrir.my.id', 'https://stg.uussrir.my.id');
     }
   }
   return fallbackUrl;
