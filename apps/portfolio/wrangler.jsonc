@@ -9,11 +9,21 @@
       "enabled": true
     }
   },
+  "routes": [
+    {
+      "pattern": "uussrir.my.id",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.uussrir.my.id",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./.cf-assets",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/join", "/join/*", "/login", "/login/*", "/s/*"]
+    "run_worker_first": ["/", "/join", "/join/*", "/login", "/login/*", "/s/*"]
   },
   "vars": {
     "APP_BASE_URL": "https://app.uussrir.my.id"
@@ -28,11 +38,17 @@
           "enabled": true
         }
       },
+      "routes": [
+        {
+          "pattern": "stg.uussrir.my.id",
+          "custom_domain": true
+        }
+      ],
       "assets": {
         "directory": "./.cf-assets",
         "binding": "ASSETS",
         "not_found_handling": "single-page-application",
-        "run_worker_first": ["/join", "/join/*", "/login", "/login/*", "/s/*"]
+        "run_worker_first": ["/", "/join", "/join/*", "/login", "/login/*", "/s/*"]
       },
       "vars": {
         "APP_BASE_URL": "https://stg-app.uussrir.my.id"

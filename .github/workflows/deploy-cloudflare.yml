@@ -122,14 +122,16 @@ jobs:
           if [ "${TARGET_ENV}" = "staging" ]; then
             ACTIVE_AUTH_SECRET="${STG_AUTH_SECRET:-${PROD_AUTH_SECRET}}"
             ACTIVE_MASTER_KEY="${STG_ENCRYPTION_MASTER_KEY:-${PROD_ENCRYPTION_MASTER_KEY}}"
-            OVERRIDE_APP_URL="${STG_APP_URL:-}"
-            OVERRIDE_PORTFOLIO_URL="${STG_PORTFOLIO_URL:-}"
+            DEPLOYED_APP_URL="${STG_APP_URL:-https://stg-app.uussrir.my.id}"
+            DEPLOYED_PORTFOLIO_URL="${STG_PORTFOLIO_URL:-https://stg.uussrir.my.id}"
           else
             ACTIVE_AUTH_SECRET="${PROD_AUTH_SECRET}"
             ACTIVE_MASTER_KEY="${PROD_ENCRYPTION_MASTER_KEY}"
-            OVERRIDE_APP_URL="${PROD_APP_URL:-}"
-            OVERRIDE_PORTFOLIO_URL="${PROD_PORTFOLIO_URL:-}"
+            DEPLOYED_APP_URL="${PROD_APP_URL:-https://app.uussrir.my.id}"
+            DEPLOYED_PORTFOLIO_URL="${PROD_PORTFOLIO_URL:-https://uussrir.my.id}"
           fi
+          DEPLOYED_APP_URL="${DEPLOYED_APP_URL%/}"
+          DEPLOYED_PORTFOLIO_URL="${DEPLOYED_PORTFOLIO_URL%/}"
 
           if [ "${#ACTIVE_AUTH_SECRET}" -lt 32 ] || [ "${#ACTIVE_MASTER_KEY}" -lt 32 ]; then
             echo "ERROR: AUTH_SECRET and ENCRYPTION_MASTER_KEY (>=32 chars) must be set in GitHub Secrets."
@@ -151,16 +153,9 @@ jobs:
 
           stage_assets "apps/web/dist" "apps/api-worker/.cf-assets"
 
-          APP_VAR_ARGS=()
-          if [ -n "${OVERRIDE_APP_URL}" ]; then
-            APP_VAR_ARGS+=(--var "APP_BASE_URL:${OVERRIDE_APP_URL}")
-          fi
-          if [ -n "${OVERRIDE_PORTFOLIO_URL}" ]; then
-            APP_VAR_ARGS+=(--var "PUBLIC_PORTFOLIO_URL:${OVERRIDE_PORTFOLIO_URL}")
-          fi
-
-          APP_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} ${APP_VAR_ARGS[@]+"${APP_VAR_ARGS[@]}"} 2>&1)
-          echo "${APP_DEPLOY_OUT}"
+          npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} \
+            --var "APP_BASE_URL:${DEPLOYED_APP_URL}" \
+            --var "PUBLIC_PORTFOLIO_URL:${DEPLOYED_PORTFOLIO_URL}"
 
           export ACTIVE_AUTH_SECRET ACTIVE_MASTER_KEY
           node -e '
@@ -174,34 +169,11 @@ jobs:
           npx --yes wrangler secret bulk .env.cf.secrets --config apps/api-worker/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"}
           rm -f .env.cf.secrets
 
-          if [ -n "${OVERRIDE_APP_URL}" ]; then
-            DEPLOYED_APP_URL="${OVERRIDE_APP_URL%/}"
-          else
-            DEPLOYED_APP_URL=$(echo "${APP_DEPLOY_OUT}" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -n1 || true)
-          fi
-
-          if [ -z "${DEPLOYED_APP_URL}" ]; then
-            echo "ERROR: Could not detect deployed Worker URL for app (${TARGET_ENV})."
-            exit 1
-          fi
-
           VITE_APP_BASE_URL="${DEPLOYED_APP_URL}" VITE_API_BASE_URL="${DEPLOYED_APP_URL}" pnpm --filter @uussrir/portfolio run build
           stage_assets "apps/portfolio/dist" "apps/portfolio/.cf-assets"
 
-          PORTFOLIO_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/portfolio/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} --var "APP_BASE_URL:${DEPLOYED_APP_URL}" 2>&1)
-          echo "${PORTFOLIO_DEPLOY_OUT}"
-
-          if [ -n "${OVERRIDE_PORTFOLIO_URL}" ]; then
-            DEPLOYED_PORTFOLIO_URL="${OVERRIDE_PORTFOLIO_URL%/}"
-          else
-            DEPLOYED_PORTFOLIO_URL=$(echo "${PORTFOLIO_DEPLOY_OUT}" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -n1 || true)
-          fi
-
-          if [ -n "${DEPLOYED_PORTFOLIO_URL}" ]; then
-            npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} \
-              --var "APP_BASE_URL:${DEPLOYED_APP_URL}" \
-              --var "PUBLIC_PORTFOLIO_URL:${DEPLOYED_PORTFOLIO_URL}"
-          fi
+          npx --yes wrangler deploy --config apps/portfolio/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} \
+            --var "APP_BASE_URL:${DEPLOYED_APP_URL}"
 
           {
             echo "### Cloudflare Workers Deployed (${TARGET_ENV})"

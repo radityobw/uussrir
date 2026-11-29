@@ -10,6 +10,12 @@
       "enabled": true
     }
   },
+  "routes": [
+    {
+      "pattern": "app.uussrir.my.id",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./.cf-assets",
     "binding": "ASSETS",
@@ -26,8 +32,8 @@
     "CAPTCHA_DRIVER": "disabled",
     "EDGE_CACHE_DRIVER": "noop",
     "EMBEDDING_DRIVER": "local",
-    "APP_BASE_URL": "auto",
-    "PUBLIC_PORTFOLIO_URL": "auto",
+    "APP_BASE_URL": "https://app.uussrir.my.id",
+    "PUBLIC_PORTFOLIO_URL": "https://uussrir.my.id",
     "ASSET_PUBLIC_BASE_URL": "auto",
     "PASSWORD_SCRYPT_N": "1024"
   },
@@ -41,6 +47,12 @@
           "enabled": true
         }
       },
+      "routes": [
+        {
+          "pattern": "stg-app.uussrir.my.id",
+          "custom_domain": true
+        }
+      ],
       "assets": {
         "directory": "./.cf-assets",
         "binding": "ASSETS",
@@ -57,8 +69,8 @@
         "CAPTCHA_DRIVER": "disabled",
         "EDGE_CACHE_DRIVER": "noop",
         "EMBEDDING_DRIVER": "local",
-        "APP_BASE_URL": "auto",
-        "PUBLIC_PORTFOLIO_URL": "auto",
+        "APP_BASE_URL": "https://stg-app.uussrir.my.id",
+        "PUBLIC_PORTFOLIO_URL": "https://stg.uussrir.my.id",
         "ASSET_PUBLIC_BASE_URL": "auto",
         "PASSWORD_SCRYPT_N": "1024"
       }

@@ -14,9 +14,25 @@ if (-not $env:CLOUDFLARE_ACCOUNT_ID) {
   $env:CLOUDFLARE_ACCOUNT_ID = "cef8ce04957df37f9ed06e8d87eeb51e"
 }
 
-$envFlags = if ($Environment -eq "staging") { @("--env", "staging") } else { @() }
+$envFlags = if ($Environment -eq "staging") { @("--env", "staging") } else { @("--env=") }
 $appWorkerLabel = if ($Environment -eq "staging") { "stg-app" } else { "app" }
 $portfolioWorkerLabel = if ($Environment -eq "staging") { "stg" } else { "www" }
+
+$effectiveAppUrl = if ($AppUrl) {
+  $AppUrl.TrimEnd('/')
+} elseif ($Environment -eq "staging") {
+  "https://stg-app.uussrir.my.id"
+} else {
+  "https://app.uussrir.my.id"
+}
+
+$effectivePortfolioUrl = if ($PortfolioUrl) {
+  $PortfolioUrl.TrimEnd('/')
+} elseif ($Environment -eq "staging") {
+  "https://stg.uussrir.my.id"
+} else {
+  "https://uussrir.my.id"
+}
 
 function Assert-LastExitCode {
   param([string]$StepName)
@@ -53,15 +69,6 @@ function Stage-WorkerAssets {
   }
 }
 
-function Extract-WorkersDevUrl {
-  param([string]$OutputText)
-  $m = [regex]::Match($OutputText, 'https://[a-zA-Z0-9.-]+\.workers\.dev')
-  if ($m.Success) {
-    return $m.Value
-  }
-  return ""
-}
-
 function Invoke-WranglerCapture {
   param(
     [string[]]$WranglerArgs,
@@ -86,7 +93,7 @@ function Invoke-WranglerCapture {
 Write-Host "== Uus Teaching Workspace: Cloudflare Workers Option A Deploy ($Environment) =="
 
 if (-not $SkipBuild) {
-  Write-Host "[1/5] Building packages and web portal..."
+  Write-Host "[1/4] Building packages and web portal..."
   pnpm --filter @uussrir/validators --filter @uussrir/adapters --filter @uussrir/db --filter @uussrir/web run build
   Assert-LastExitCode "Build workspace & apps/web"
 }
@@ -99,7 +106,7 @@ $appConfigPath = Join-Path $RepoRoot "apps\api-worker\wrangler.jsonc"
 $portfolioConfigPath = Join-Path $RepoRoot "apps\portfolio\wrangler.jsonc"
 
 if ($DryRun) {
-  Write-Host "[2/5] Dry-run bundling apps/api-worker ($appWorkerLabel)..."
+  Write-Host "[2/4] Dry-run bundling apps/api-worker ($appWorkerLabel)..."
   Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $appConfigPath) + $envFlags + @("--dry-run")) -StepName "Wrangler dry-run $appWorkerLabel" | Out-Null
 
   if (-not $SkipBuild) {
@@ -110,7 +117,7 @@ if ($DryRun) {
   $portfolioDistDir = Join-Path $RepoRoot "apps\portfolio\dist"
   Stage-WorkerAssets -DistDir $portfolioDistDir -StageDir $portfolioStageDir
 
-  Write-Host "[3/5] Dry-run bundling apps/portfolio ($portfolioWorkerLabel)..."
+  Write-Host "[3/4] Dry-run bundling apps/portfolio ($portfolioWorkerLabel)..."
   Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $portfolioConfigPath) + $envFlags + @("--dry-run")) -StepName "Wrangler dry-run $portfolioWorkerLabel" | Out-Null
   Write-Host "Dry-run ($Environment) selesai sukses tanpa error."
   exit 0
@@ -118,7 +125,7 @@ if ($DryRun) {
 
 $secretsFile = Join-Path $RepoRoot ".env.cf.secrets"
 try {
-  Write-Host "[2/5] Uploading runtime secrets and deploying $appWorkerLabel..."
+  Write-Host "[2/4] Uploading runtime secrets and deploying $appWorkerLabel ($effectiveAppUrl)..."
   $authSecret = if ($env:AUTH_SECRET -and $env:AUTH_SECRET.Length -ge 32) { $env:AUTH_SECRET } else { New-HexSecret }
   $masterKey = if ($env:ENCRYPTION_MASTER_KEY -and $env:ENCRYPTION_MASTER_KEY.Length -ge 32) { $env:ENCRYPTION_MASTER_KEY } else { New-HexSecret }
 
@@ -128,29 +135,20 @@ try {
   } | ConvertTo-Json -Compress
   [System.IO.File]::WriteAllText($secretsFile, $secretsJson, [System.Text.UTF8Encoding]::new($false))
 
-  $appArgs = @("deploy", "--config", $appConfigPath) + $envFlags
-  if ($AppUrl) {
-    $appArgs += @("--var", "APP_BASE_URL:$AppUrl")
-  }
-  if ($PortfolioUrl) {
-    $appArgs += @("--var", "PUBLIC_PORTFOLIO_URL:$PortfolioUrl")
-  }
+  $appArgs = @("deploy", "--config", $appConfigPath) + $envFlags + @(
+    "--var", "APP_BASE_URL:$effectiveAppUrl",
+    "--var", "PUBLIC_PORTFOLIO_URL:$effectivePortfolioUrl"
+  )
 
-  $appOutput = Invoke-WranglerCapture -WranglerArgs $appArgs -StepName "Deploy $appWorkerLabel"
-
+  Invoke-WranglerCapture -WranglerArgs $appArgs -StepName "Deploy $appWorkerLabel" | Out-Null
   Invoke-WranglerCapture -WranglerArgs (@("secret", "bulk", $secretsFile, "--config", $appConfigPath) + $envFlags) -StepName "Upload secrets $appWorkerLabel" | Out-Null
 
-  $deployedAppUrl = if ($AppUrl) { $AppUrl.TrimEnd('/') } else { Extract-WorkersDevUrl -OutputText $appOutput }
-  if (-not $deployedAppUrl) {
-    throw "Gagal mendeteksi URL *.workers.dev dari output deploy $appWorkerLabel."
-  }
-
-  Write-Host "[3/5] Building apps/portfolio targeting $deployedAppUrl..."
-  $env:VITE_APP_BASE_URL = $deployedAppUrl
-  $env:VITE_API_BASE_URL = $deployedAppUrl
+  Write-Host "[3/4] Building apps/portfolio targeting $effectiveAppUrl..."
+  $env:VITE_APP_BASE_URL = $effectiveAppUrl
+  $env:VITE_API_BASE_URL = $effectiveAppUrl
   try {
     pnpm --filter @uussrir/portfolio run build
-    Assert-LastExitCode "Build apps/portfolio with workers.dev API URL"
+    Assert-LastExitCode "Build apps/portfolio with domain URL"
   } finally {
     Remove-Item Env:\VITE_APP_BASE_URL -ErrorAction SilentlyContinue
     Remove-Item Env:\VITE_API_BASE_URL -ErrorAction SilentlyContinue
@@ -160,23 +158,15 @@ try {
   $portfolioDistDir = Join-Path $RepoRoot "apps\portfolio\dist"
   Stage-WorkerAssets -DistDir $portfolioDistDir -StageDir $portfolioStageDir
 
-  Write-Host "[4/5] Deploying $portfolioWorkerLabel..."
-  $portfolioOutput = Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $portfolioConfigPath) + $envFlags + @("--var", "APP_BASE_URL:$deployedAppUrl")) -StepName "Deploy $portfolioWorkerLabel"
-
-  $deployedPortfolioUrl = if ($PortfolioUrl) { $PortfolioUrl.TrimEnd('/') } else { Extract-WorkersDevUrl -OutputText $portfolioOutput }
-  if ($deployedPortfolioUrl) {
-    Write-Host "[5/5] Updating $appWorkerLabel PUBLIC_PORTFOLIO_URL to $deployedPortfolioUrl..."
-    Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $appConfigPath) + $envFlags + @("--var", "APP_BASE_URL:$deployedAppUrl", "--var", "PUBLIC_PORTFOLIO_URL:$deployedPortfolioUrl")) -StepName "Update PUBLIC_PORTFOLIO_URL on $appWorkerLabel" | Out-Null
-  }
+  Write-Host "[4/4] Deploying $portfolioWorkerLabel ($effectivePortfolioUrl)..."
+  Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $portfolioConfigPath) + $envFlags + @("--var", "APP_BASE_URL:$effectiveAppUrl")) -StepName "Deploy $portfolioWorkerLabel" | Out-Null
 
   Write-Host ""
   Write-Host "Deploy Cloudflare Workers ($Environment) selesai:"
-  Write-Host "  Portal & API ($appWorkerLabel) : $deployedAppUrl"
-  Write-Host "  Portofolio ($portfolioWorkerLabel) : $deployedPortfolioUrl"
+  Write-Host "  Portal & API ($appWorkerLabel) : $effectiveAppUrl"
+  Write-Host "  Portofolio ($portfolioWorkerLabel) : $effectivePortfolioUrl"
   Write-Host ""
-  Write-Host "Catatan: Saat ini STORE_DRIVER=memory (mode demo/pratinjau). Untuk persistensi permanen nanti:"
-  Write-Host "  1. Siapkan PostgreSQL cloud (mis. Neon) lalu jalankan db:migrate dan atur DATABASE_URL + STORE_DRIVER=postgres."
-  Write-Host "  2. Pasang Custom Domain di Cloudflare Dashboard saat siap bermigrasi ke uussrir.my.id."
+  Write-Host "Catatan: Saat ini STORE_DRIVER=memory (mode demo/pratinjau). Untuk persistensi penuh, hubungkan DATABASE_URL PostgreSQL dan jalankan db:migrate."
 } finally {
   if (Test-Path $secretsFile) {
     Remove-Item -Path $secretsFile -Force -ErrorAction SilentlyContinue

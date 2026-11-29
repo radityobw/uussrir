@@ -184,9 +184,16 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
       env
     );
     expect(privacyRes.status).toBe(200);
-    const homeRes = await portfolioWorker.fetch(new Request('https://uussrir-portfolio.demo.workers.dev/'), env);
+    const homeRes = await portfolioWorker.fetch(new Request('https://uussrir.my.id/'), env);
     expect(homeRes.status).toBe(200);
     expect(delegated).toEqual(['/privacy', '/']);
+
+    const wwwRedirectRes = await portfolioWorker.fetch(
+      new Request('https://www.uussrir.my.id/privacy?lang=en'),
+      env
+    );
+    expect(wwwRedirectRes.status).toBe(301);
+    expect(wwwRedirectRes.headers.get('location')).toBe('https://uussrir.my.id/privacy?lang=en');
   });
 
   it('defines compliant Cloudflare Workers configs, staging env, gitignore rules, and PowerShell 5.1 deploy script', () => {
@@ -195,12 +202,14 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
       name: string;
       compatibility_flags?: string[];
       observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
+      routes?: Array<{ pattern: string; custom_domain?: boolean }>;
       assets?: { not_found_handling?: string; run_worker_first?: string[] };
       vars?: Record<string, string>;
       env?: {
         staging?: {
           name: string;
           observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
+          routes?: Array<{ pattern: string; custom_domain?: boolean }>;
           assets?: { not_found_handling?: string; run_worker_first?: string[] };
           vars?: Record<string, string>;
         };
@@ -210,11 +219,13 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     expect(appCfg.compatibility_flags).toContain('nodejs_compat');
     expect(appCfg.observability?.enabled).toBe(true);
     expect(appCfg.observability?.traces?.enabled).toBe(true);
+    expect(appCfg.routes).toEqual([{ pattern: 'app.uussrir.my.id', custom_domain: true }]);
     expect(appCfg.assets?.not_found_handling).toBe('single-page-application');
     expect(appCfg.assets?.run_worker_first).toEqual(['/api/*', '/healthz', '/internal/*']);
     expect(appCfg.vars?.AUTH_SECRET).toBeUndefined();
     expect(appCfg.vars?.ENCRYPTION_MASTER_KEY).toBeUndefined();
     expect(appCfg.env?.staging?.name).toBe('stg-app');
+    expect(appCfg.env?.staging?.routes).toEqual([{ pattern: 'stg-app.uussrir.my.id', custom_domain: true }]);
     expect(appCfg.env?.staging?.observability?.enabled).toBe(true);
     expect(appCfg.env?.staging?.observability?.traces?.enabled).toBe(true);
     expect(appCfg.env?.staging?.assets?.not_found_handling).toBe('single-page-application');
@@ -224,11 +235,13 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     const portCfg = JSON.parse(portCfgRaw) as {
       name: string;
       observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
+      routes?: Array<{ pattern: string; custom_domain?: boolean }>;
       assets?: { not_found_handling?: string; run_worker_first?: string[] };
       env?: {
         staging?: {
           name: string;
           observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
+          routes?: Array<{ pattern: string; custom_domain?: boolean }>;
           assets?: { not_found_handling?: string; run_worker_first?: string[] };
           vars?: Record<string, string>;
         };
@@ -237,9 +250,14 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     expect(portCfg.name).toBe('www');
     expect(portCfg.observability?.enabled).toBe(true);
     expect(portCfg.observability?.traces?.enabled).toBe(true);
+    expect(portCfg.routes).toEqual([
+      { pattern: 'uussrir.my.id', custom_domain: true },
+      { pattern: 'www.uussrir.my.id', custom_domain: true },
+    ]);
     expect(portCfg.assets?.not_found_handling).toBe('single-page-application');
     expect(portCfg.assets?.run_worker_first).toContain('/join');
     expect(portCfg.env?.staging?.name).toBe('stg');
+    expect(portCfg.env?.staging?.routes).toEqual([{ pattern: 'stg.uussrir.my.id', custom_domain: true }]);
     expect(portCfg.env?.staging?.observability?.enabled).toBe(true);
     expect(portCfg.env?.staging?.observability?.traces?.enabled).toBe(true);
     expect(portCfg.env?.staging?.assets?.not_found_handling).toBe('single-page-application');
@@ -254,6 +272,8 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     expect(deployScript).not.toContain('&&');
     expect(deployScript).not.toMatch(/[\u2013\u2014]/);
     expect(deployScript).toContain('[ValidateSet("prod", "staging")]');
+    expect(deployScript).toContain('https://app.uussrir.my.id');
+    expect(deployScript).toContain('https://stg-app.uussrir.my.id');
     expect(deployScript).toContain('wrangler @WranglerArgs');
   });
 
@@ -273,6 +293,8 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     expect(deployYml).toContain('branches: [main, dev]');
     expect(deployYml).toContain('needs: verify');
     expect(deployYml).toContain('--env staging');
+    expect(deployYml).toContain('https://app.uussrir.my.id');
+    expect(deployYml).toContain('https://stg-app.uussrir.my.id');
     expect(deployYml).toContain("--exclude='_redirects'");
     expect(deployYml).toContain('CLOUDFLARE_API_TOKEN');
     expect(deployYml).toContain('CLOUDFLARE_ACCOUNT_ID');
