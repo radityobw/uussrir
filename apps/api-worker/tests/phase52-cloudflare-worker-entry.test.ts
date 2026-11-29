@@ -208,6 +208,7 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
       env?: {
         staging?: {
           name: string;
+          workers_dev?: boolean;
           observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
           routes?: Array<{ pattern: string; custom_domain?: boolean }>;
           assets?: { not_found_handling?: string; run_worker_first?: string[] };
@@ -225,6 +226,7 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     expect(appCfg.vars?.AUTH_SECRET).toBeUndefined();
     expect(appCfg.vars?.ENCRYPTION_MASTER_KEY).toBeUndefined();
     expect(appCfg.env?.staging?.name).toBe('stg-app');
+    expect(appCfg.env?.staging?.workers_dev).toBe(false);
     expect(appCfg.env?.staging?.routes).toEqual([{ pattern: 'stg-app.uussrir.my.id', custom_domain: true }]);
     expect(appCfg.env?.staging?.observability?.enabled).toBe(true);
     expect(appCfg.env?.staging?.observability?.traces?.enabled).toBe(true);
@@ -240,6 +242,7 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
       env?: {
         staging?: {
           name: string;
+          workers_dev?: boolean;
           observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
           routes?: Array<{ pattern: string; custom_domain?: boolean }>;
           assets?: { not_found_handling?: string; run_worker_first?: string[] };
@@ -257,6 +260,7 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     expect(portCfg.assets?.not_found_handling).toBe('single-page-application');
     expect(portCfg.assets?.run_worker_first).toContain('/join');
     expect(portCfg.env?.staging?.name).toBe('stg');
+    expect(portCfg.env?.staging?.workers_dev).toBe(false);
     expect(portCfg.env?.staging?.routes).toEqual([{ pattern: 'stg.uussrir.my.id', custom_domain: true }]);
     expect(portCfg.env?.staging?.observability?.enabled).toBe(true);
     expect(portCfg.env?.staging?.observability?.traces?.enabled).toBe(true);

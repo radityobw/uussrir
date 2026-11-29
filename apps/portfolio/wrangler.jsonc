@@ -31,7 +31,7 @@
   "env": {
     "staging": {
       "name": "stg",
-      "workers_dev": true,
+      "workers_dev": false,
       "observability": {
         "enabled": true,
         "traces": {
