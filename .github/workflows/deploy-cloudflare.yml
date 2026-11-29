@@ -27,8 +27,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -60,8 +58,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -113,7 +109,10 @@ jobs:
         run: |
           set -euo pipefail
           TARGET_ENV="${{ steps.target.outputs.env }}"
-          ENV_FLAG="${{ steps.target.outputs.env_flag }}"
+          WRANGLER_ENV_ARGS=()
+          if [ "${TARGET_ENV}" = "staging" ]; then
+            WRANGLER_ENV_ARGS=(--env staging)
+          fi
 
           if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
             echo "ERROR: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets are required."
@@ -160,7 +159,7 @@ jobs:
             APP_VAR_ARGS+=(--var "PUBLIC_PORTFOLIO_URL:${OVERRIDE_PORTFOLIO_URL}")
           fi
 
-          APP_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${ENV_FLAG} "${APP_VAR_ARGS[@]}" 2>&1)
+          APP_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} ${APP_VAR_ARGS[@]+"${APP_VAR_ARGS[@]}"} 2>&1)
           echo "${APP_DEPLOY_OUT}"
 
           export ACTIVE_AUTH_SECRET ACTIVE_MASTER_KEY
@@ -172,7 +171,7 @@ jobs:
             }));
           '
           chmod 600 .env.cf.secrets
-          npx --yes wrangler secret bulk .env.cf.secrets --config apps/api-worker/wrangler.jsonc ${ENV_FLAG}
+          npx --yes wrangler secret bulk .env.cf.secrets --config apps/api-worker/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"}
           rm -f .env.cf.secrets
 
           if [ -n "${OVERRIDE_APP_URL}" ]; then
@@ -189,7 +188,7 @@ jobs:
           VITE_APP_BASE_URL="${DEPLOYED_APP_URL}" VITE_API_BASE_URL="${DEPLOYED_APP_URL}" pnpm --filter @uussrir/portfolio run build
           stage_assets "apps/portfolio/dist" "apps/portfolio/.cf-assets"
 
-          PORTFOLIO_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/portfolio/wrangler.jsonc ${ENV_FLAG} --var "APP_BASE_URL:${DEPLOYED_APP_URL}" 2>&1)
+          PORTFOLIO_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/portfolio/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} --var "APP_BASE_URL:${DEPLOYED_APP_URL}" 2>&1)
           echo "${PORTFOLIO_DEPLOY_OUT}"
 
           if [ -n "${OVERRIDE_PORTFOLIO_URL}" ]; then
@@ -199,7 +198,7 @@ jobs:
           fi
 
           if [ -n "${DEPLOYED_PORTFOLIO_URL}" ]; then
-            npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${ENV_FLAG} \
+            npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} \
               --var "APP_BASE_URL:${DEPLOYED_APP_URL}" \
               --var "PUBLIC_PORTFOLIO_URL:${DEPLOYED_PORTFOLIO_URL}"
           fi

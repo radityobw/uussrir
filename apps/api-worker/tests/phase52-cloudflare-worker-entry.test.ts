@@ -260,12 +260,14 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
   it('triggers CI and Cloudflare Workers auto-deploy workflows on main (prod) and dev (staging)', () => {
     const ciYml = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', 'ci.yml'), 'utf8');
     expect(ciYml).toContain('branches: [main, dev]');
+    expect(ciYml).not.toContain('version: 9');
 
     const deployYml = fs.readFileSync(
       path.join(ROOT_DIR, '.github', 'workflows', 'deploy-cloudflare.yml'),
       'utf8'
     );
     expect(deployYml).not.toMatch(/[\u2013\u2014]/);
+    expect(deployYml).not.toContain('version: 9');
     expect(deployYml).toContain('branches: [main, dev]');
     expect(deployYml).toContain('needs: verify');
     expect(deployYml).toContain('--env staging');
