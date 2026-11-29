@@ -1,0 +1,4 @@
+/join https://app.uussrir.my.id/join 302
+/login https://app.uussrir.my.id/login 302
+/s/:token https://app.uussrir.my.id/s/:token 302
+/privacy /index.html 200

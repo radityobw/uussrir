@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Allow: /privacy
+Disallow: /join
+Disallow: /login
+Disallow: /s/
+
+Sitemap: https://uussrir.my.id/sitemap.xml

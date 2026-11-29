@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="1536" height="1024" viewBox="0 0 1536 1024">
+  <title>Uussrir Logo - Blender Extrusion Ready</title>
+  <desc>Clean flat-color vector logo. Each visual component is a separate closed path for SVG curve import and extrusion.</desc>
+  <g id="logo" stroke="none" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Four-point gold sparkle -->
+    <path id="sparkle-gold" fill="#F6B719"
+      d="M 766,48
+         C 780,107 808,136 872,157
+         C 808,178 780,207 766,267
+         C 751,207 723,178 660,157
+         C 723,136 751,107 766,48 Z"/>
+
+    <!-- Navy letter U: single closed silhouette -->
+    <path id="letter-U-navy" fill="#062B59"
+      d="M 403,269
+         C 421,269 442,269 459,269
+         L 646,269
+         L 646,571
+         C 646,628 674,662 719,662
+         C 766,662 786,631 786,575
+         C 786,531 800,512 841,512
+         L 931,512
+         L 931,573
+         C 931,704 852,780 722,780
+         C 582,780 460,704 460,563
+         L 460,326
+         C 460,294 443,278 403,269 Z"/>
+
+    <!-- Speech bubble -->
+    <path id="speech-bubble-red" fill="#D82D50"
+      d="M 740,550
+         L 740,372
+         C 740,302 780,260 850,260
+         L 1003,260
+         C 1071,260 1108,303 1108,369
+         C 1108,431 1069,476 1004,476
+         L 840,476
+         C 799,476 775,499 740,550 Z"/>
+
+    <!-- Three white conversation dots -->
+    <circle id="dot-left-white" fill="#FFFFFF" cx="842" cy="375" r="25"/>
+    <circle id="dot-middle-white" fill="#FFFFFF" cx="926" cy="375" r="25"/>
+    <circle id="dot-right-white" fill="#FFFFFF" cx="1013" cy="375" r="25"/>
+
+    <!-- Green leaf -->
+    <path id="leaf-green" fill="#4B9B36"
+      d="M 861,765
+         C 905,696 927,634 967,589
+         C 1008,543 1075,533 1152,509
+         C 1148,592 1132,658 1085,699
+         C 1039,740 972,731 861,765 Z"/>
+    <!-- Leaf vein as a slim filled shape, kept separate for independent coloring/extrusion -->
+    <path id="leaf-vein-green-light" fill="#78B94A"
+      d="M 911,729
+         C 950,680 988,650 1040,626
+         C 992,655 951,688 911,729 Z"/>
+
+    <!-- Left upper book page -->
+    <path id="book-left-upper-navy" fill="#062B59"
+      d="M 386,748
+         C 509,727 623,752 690,806
+         C 719,829 739,855 755,885
+         C 685,833 598,811 501,815
+         C 426,818 361,834 311,860
+         C 333,818 356,780 386,748 Z"/>
+
+    <!-- Right upper book page -->
+    <path id="book-right-upper-navy" fill="#062B59"
+      d="M 1149,748
+         C 1026,727 912,752 845,806
+         C 816,829 776,855 761,885
+         C 831,833 937,811 1034,815
+         C 1109,818 1174,834 1224,860
+         C 1202,818 1179,780 1149,748 Z"/>
+
+    <!-- Left lower navy page/ribbon -->
+    <path id="book-left-lower-navy" fill="#062B59"
+      d="M 257,947
+         C 323,893 418,862 524,862
+         C 628,862 707,899 755,966
+         C 706,922 631,907 545,909
+         C 431,911 333,928 257,947 Z"/>
+
+    <!-- Right lower navy page/ribbon -->
+    <path id="book-right-lower-navy" fill="#062B59"
+      d="M 1260,947
+         C 1194,893 1099,862 993,862
+         C 889,862 810,899 761,966
+         C 810,922 885,907 971,909
+         C 1085,911 1184,928 1260,947 Z"/>
+
+    <!-- Gold pages at the base -->
+    <path id="book-left-gold" fill="#F5B51B"
+      d="M 301,957
+         C 410,906 535,888 634,911
+         C 693,925 733,949 755,980
+         C 706,950 635,944 548,946
+         C 451,948 363,952 301,957 Z"/>
+    <path id="book-right-gold" fill="#F5B51B"
+      d="M 1216,957
+         C 1107,906 982,888 883,911
+         C 824,925 784,949 761,980
+         C 810,950 881,944 968,946
+         C 1065,948 1154,952 1216,957 Z"/>
+
+    <!-- Center fold, gold -->
+    <path id="book-center-fold-gold" fill="#E9A915"
+      d="M 755,980
+         C 757,988 759,996 761,1003
+         C 764,995 766,988 768,980
+         C 766,975 763,970 761,966
+         C 759,971 757,976 755,980 Z"/>
+  </g>
+</svg>

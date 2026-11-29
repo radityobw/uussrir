@@ -1,0 +1,50 @@
+name: CI Verification & Security Gate
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build monorepo
+        run: pnpm run build
+
+      - name: Typecheck monorepo
+        run: pnpm run typecheck
+
+      - name: Run Vitest phase gate suites
+        run: pnpm run test
+
+      - name: Run Anti-AI-Slop & Layman Terms lint
+        run: pwsh -NoProfile -File .agents/skills/anti-ai-slop-editorial/scripts/check_ai_slop.ps1
+
+      - name: Run Trivy secret & misconfiguration scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: 1
+          skip-dirs: node_modules,dist,.turbo

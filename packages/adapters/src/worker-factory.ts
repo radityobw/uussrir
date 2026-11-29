@@ -1,0 +1,122 @@
+import type { AppEnv } from '@uussrir/validators';
+import { SafeRuleBasedAIGateway } from './ai-gateway.js';
+import { AltchaCaptchaAdapter, DisabledCaptchaAdapter, TurnstileCaptchaAdapter } from './captcha.js';
+import { CloudflareEdgeCacheAdapter, NoopEdgeCacheAdapter } from './edge-cache.js';
+import { LocalHashEmbeddingAdapter, OpenAICompatibleEmbeddingAdapter } from './embeddings.js';
+import type { AdapterRegistry } from './factory.js';
+import { MemoryEmailAdapter, ResendEmailAdapter } from './http-email.js';
+import { MemoryCacheAdapter } from './memory-cache.js';
+import { MemoryS3StorageAdapter } from './memory-storage.js';
+import { LocalDeterministicOCRAdapter, LocalDeterministicSTTAdapter } from './multimodal.js';
+import { MemoryJobQueueAdapter, QStashJobQueueAdapter } from './queue.js';
+import type {
+  AIGateway,
+  CacheAdapter,
+  CaptchaAdapter,
+  EdgeCacheAdapter,
+  EmailAdapter,
+  EmbeddingAdapter,
+  JobQueueAdapter,
+  OCRAdapter,
+  S3StorageAdapter,
+  STTAdapter,
+} from './interfaces.js';
+
+export type {
+  AIGateway,
+  AdapterRegistry,
+  CacheAdapter,
+  CaptchaAdapter,
+  ClassAEvaluationOutput,
+  CopilotStreamEvent,
+  EdgeCacheAdapter,
+  EmailAdapter,
+  EmbeddingAdapter,
+  EssayCriterionInput,
+  JobEnvelope,
+  JobQueueAdapter,
+  OCRAdapter,
+  S3StorageAdapter,
+  STTAdapter,
+} from './factory-types.js';
+
+export {
+  AltchaCaptchaAdapter,
+  CloudflareEdgeCacheAdapter,
+  DisabledCaptchaAdapter,
+  LocalDeterministicOCRAdapter,
+  LocalDeterministicSTTAdapter,
+  LocalHashEmbeddingAdapter,
+  MemoryCacheAdapter,
+  MemoryEmailAdapter,
+  MemoryJobQueueAdapter,
+  MemoryS3StorageAdapter,
+  NoopEdgeCacheAdapter,
+  OpenAICompatibleEmbeddingAdapter,
+  QStashJobQueueAdapter,
+  ResendEmailAdapter,
+  SafeRuleBasedAIGateway,
+  TurnstileCaptchaAdapter,
+};
+
+/**
+ * Worker-safe adapter factory that avoids Node-only socket libraries (ioredis, nodemailer)
+ * and heavy AWS S3 client bundles in Web-standard Worker runtimes.
+ */
+export function createWorkerAdapters(env: AppEnv): AdapterRegistry {
+  if (env.CACHE_DRIVER === 'ioredis') {
+    throw new Error('Worker runtime requires CACHE_DRIVER=memory instead of ioredis.');
+  }
+  if (env.STORAGE_DRIVER === 's3') {
+    throw new Error('Worker runtime lightweight mode requires STORAGE_DRIVER=memory.');
+  }
+  if (env.EMAIL_DRIVER === 'smtp') {
+    throw new Error('Worker runtime requires EMAIL_DRIVER=resend or memory instead of smtp.');
+  }
+
+  const cache: CacheAdapter = new MemoryCacheAdapter();
+
+  const queue: JobQueueAdapter =
+    env.QUEUE_DRIVER === 'qstash'
+      ? new QStashJobQueueAdapter({
+          qstashUrl: env.QSTASH_URL || 'https://qstash.upstash.io',
+          token: env.QSTASH_TOKEN,
+          callbackUrl: `${env.APP_BASE_URL}/internal/jobs/execute`,
+          currentSigningKey: env.QSTASH_CURRENT_SIGNING_KEY,
+          nextSigningKey: env.QSTASH_NEXT_SIGNING_KEY,
+        })
+      : new MemoryJobQueueAdapter(env.AUTH_SECRET);
+
+  const storage: S3StorageAdapter = new MemoryS3StorageAdapter(env.ASSET_PUBLIC_BASE_URL, env.AUTH_SECRET);
+
+  const captcha: CaptchaAdapter =
+    env.CAPTCHA_DRIVER === 'turnstile'
+      ? new TurnstileCaptchaAdapter(env.CAPTCHA_SECRET_KEY)
+      : env.CAPTCHA_DRIVER === 'altcha'
+        ? new AltchaCaptchaAdapter()
+        : new DisabledCaptchaAdapter();
+
+  const edgeCache: EdgeCacheAdapter =
+    env.EDGE_CACHE_DRIVER === 'cloudflare'
+      ? new CloudflareEdgeCacheAdapter(env.CF_ZONE_ID, env.CF_API_TOKEN)
+      : new NoopEdgeCacheAdapter();
+
+  const email: EmailAdapter =
+    env.EMAIL_DRIVER === 'resend' ? new ResendEmailAdapter(env.EMAIL_API_KEY, env.EMAIL_FROM) : new MemoryEmailAdapter();
+
+  const embeddings: EmbeddingAdapter =
+    env.EMBEDDING_DRIVER === 'openai_compat' && env.EMBEDDING_API_URL
+      ? new OpenAICompatibleEmbeddingAdapter({
+          apiUrl: env.EMBEDDING_API_URL,
+          apiKey: env.EMBEDDING_API_KEY,
+          model: env.EMBEDDING_MODEL || 'text-embedding-3-small',
+          dimensions: env.EMBEDDING_DIMS,
+        })
+      : new LocalHashEmbeddingAdapter(env.EMBEDDING_DIMS);
+
+  const aiGateway: AIGateway = new SafeRuleBasedAIGateway();
+  const ocr: OCRAdapter = new LocalDeterministicOCRAdapter();
+  const stt: STTAdapter = new LocalDeterministicSTTAdapter();
+
+  return { cache, queue, storage, captcha, edgeCache, email, embeddings, aiGateway, ocr, stt };
+}

@@ -1,0 +1,211 @@
+name: Deploy Cloudflare Workers (Prod & Staging)
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: Target deployment environment
+        required: true
+        type: choice
+        options:
+          - staging
+          - prod
+        default: staging
+
+concurrency:
+  group: cf-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build monorepo
+        run: pnpm run build
+
+      - name: Typecheck monorepo
+        run: pnpm run typecheck
+
+      - name: Run Vitest phase gate suites
+        run: pnpm run test
+
+      - name: Run Anti-AI-Slop & Layman Terms lint
+        run: pwsh -NoProfile -File .agents/skills/anti-ai-slop-editorial/scripts/check_ai_slop.ps1
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve target environment
+        id: target
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_ENV="${{ inputs.target_env }}"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            TARGET_ENV="prod"
+          else
+            TARGET_ENV="staging"
+          fi
+          echo "env=${TARGET_ENV}" >> "$GITHUB_OUTPUT"
+          if [ "${TARGET_ENV}" = "staging" ]; then
+            echo "env_flag=--env staging" >> "$GITHUB_OUTPUT"
+            echo "app_worker=stg-app" >> "$GITHUB_OUTPUT"
+            echo "portfolio_worker=stg" >> "$GITHUB_OUTPUT"
+          else
+            echo "env_flag=" >> "$GITHUB_OUTPUT"
+            echo "app_worker=app" >> "$GITHUB_OUTPUT"
+            echo "portfolio_worker=www" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build packages and portal SPA
+        run: pnpm --filter @uussrir/validators --filter @uussrir/adapters --filter @uussrir/db --filter @uussrir/web run build
+
+      - name: Deploy app and portfolio Workers to Cloudflare
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROD_AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          PROD_ENCRYPTION_MASTER_KEY: ${{ secrets.ENCRYPTION_MASTER_KEY }}
+          STG_AUTH_SECRET: ${{ secrets.STG_AUTH_SECRET }}
+          STG_ENCRYPTION_MASTER_KEY: ${{ secrets.STG_ENCRYPTION_MASTER_KEY }}
+          PROD_APP_URL: ${{ vars.PROD_APP_URL }}
+          PROD_PORTFOLIO_URL: ${{ vars.PROD_PORTFOLIO_URL }}
+          STG_APP_URL: ${{ vars.STG_APP_URL }}
+          STG_PORTFOLIO_URL: ${{ vars.STG_PORTFOLIO_URL }}
+        run: |
+          set -euo pipefail
+          TARGET_ENV="${{ steps.target.outputs.env }}"
+          ENV_FLAG="${{ steps.target.outputs.env_flag }}"
+
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
+            echo "ERROR: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets are required."
+            exit 1
+          fi
+
+          if [ "${TARGET_ENV}" = "staging" ]; then
+            ACTIVE_AUTH_SECRET="${STG_AUTH_SECRET:-${PROD_AUTH_SECRET}}"
+            ACTIVE_MASTER_KEY="${STG_ENCRYPTION_MASTER_KEY:-${PROD_ENCRYPTION_MASTER_KEY}}"
+            OVERRIDE_APP_URL="${STG_APP_URL:-}"
+            OVERRIDE_PORTFOLIO_URL="${STG_PORTFOLIO_URL:-}"
+          else
+            ACTIVE_AUTH_SECRET="${PROD_AUTH_SECRET}"
+            ACTIVE_MASTER_KEY="${PROD_ENCRYPTION_MASTER_KEY}"
+            OVERRIDE_APP_URL="${PROD_APP_URL:-}"
+            OVERRIDE_PORTFOLIO_URL="${PROD_PORTFOLIO_URL:-}"
+          fi
+
+          if [ "${#ACTIVE_AUTH_SECRET}" -lt 32 ] || [ "${#ACTIVE_MASTER_KEY}" -lt 32 ]; then
+            echo "ERROR: AUTH_SECRET and ENCRYPTION_MASTER_KEY (>=32 chars) must be set in GitHub Secrets."
+            exit 1
+          fi
+
+          stage_assets() {
+            local src="$1"
+            local dst="$2"
+            rm -rf "$dst"
+            mkdir -p "$dst"
+            (cd "$src" && tar --exclude='_redirects' -cf - .) | (cd "$dst" && tar -xf -)
+          }
+
+          cleanup() {
+            rm -f .env.cf.secrets
+          }
+          trap cleanup EXIT
+
+          stage_assets "apps/web/dist" "apps/api-worker/.cf-assets"
+
+          APP_VAR_ARGS=()
+          if [ -n "${OVERRIDE_APP_URL}" ]; then
+            APP_VAR_ARGS+=(--var "APP_BASE_URL:${OVERRIDE_APP_URL}")
+          fi
+          if [ -n "${OVERRIDE_PORTFOLIO_URL}" ]; then
+            APP_VAR_ARGS+=(--var "PUBLIC_PORTFOLIO_URL:${OVERRIDE_PORTFOLIO_URL}")
+          fi
+
+          APP_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${ENV_FLAG} "${APP_VAR_ARGS[@]}" 2>&1)
+          echo "${APP_DEPLOY_OUT}"
+
+          export ACTIVE_AUTH_SECRET ACTIVE_MASTER_KEY
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(".env.cf.secrets", JSON.stringify({
+              AUTH_SECRET: process.env.ACTIVE_AUTH_SECRET,
+              ENCRYPTION_MASTER_KEY: process.env.ACTIVE_MASTER_KEY
+            }));
+          '
+          chmod 600 .env.cf.secrets
+          npx --yes wrangler secret bulk .env.cf.secrets --config apps/api-worker/wrangler.jsonc ${ENV_FLAG}
+          rm -f .env.cf.secrets
+
+          if [ -n "${OVERRIDE_APP_URL}" ]; then
+            DEPLOYED_APP_URL="${OVERRIDE_APP_URL%/}"
+          else
+            DEPLOYED_APP_URL=$(echo "${APP_DEPLOY_OUT}" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -n1 || true)
+          fi
+
+          if [ -z "${DEPLOYED_APP_URL}" ]; then
+            echo "ERROR: Could not detect deployed Worker URL for app (${TARGET_ENV})."
+            exit 1
+          fi
+
+          VITE_APP_BASE_URL="${DEPLOYED_APP_URL}" VITE_API_BASE_URL="${DEPLOYED_APP_URL}" pnpm --filter @uussrir/portfolio run build
+          stage_assets "apps/portfolio/dist" "apps/portfolio/.cf-assets"
+
+          PORTFOLIO_DEPLOY_OUT=$(npx --yes wrangler deploy --config apps/portfolio/wrangler.jsonc ${ENV_FLAG} --var "APP_BASE_URL:${DEPLOYED_APP_URL}" 2>&1)
+          echo "${PORTFOLIO_DEPLOY_OUT}"
+
+          if [ -n "${OVERRIDE_PORTFOLIO_URL}" ]; then
+            DEPLOYED_PORTFOLIO_URL="${OVERRIDE_PORTFOLIO_URL%/}"
+          else
+            DEPLOYED_PORTFOLIO_URL=$(echo "${PORTFOLIO_DEPLOY_OUT}" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -n1 || true)
+          fi
+
+          if [ -n "${DEPLOYED_PORTFOLIO_URL}" ]; then
+            npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc ${ENV_FLAG} \
+              --var "APP_BASE_URL:${DEPLOYED_APP_URL}" \
+              --var "PUBLIC_PORTFOLIO_URL:${DEPLOYED_PORTFOLIO_URL}"
+          fi
+
+          {
+            echo "### Cloudflare Workers Deployed (${TARGET_ENV})"
+            echo "- Portal & API (\`${{ steps.target.outputs.app_worker }}\`): ${DEPLOYED_APP_URL}"
+            echo "- Portofolio (\`${{ steps.target.outputs.portfolio_worker }}\`): ${DEPLOYED_PORTFOLIO_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,67 @@
+{
+  "name": "app",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-11-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./.cf-assets",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/healthz", "/internal/*"]
+  },
+  "vars": {
+    "NODE_ENV": "production",
+    "STORE_DRIVER": "memory",
+    "STORAGE_DRIVER": "memory",
+    "CACHE_DRIVER": "memory",
+    "QUEUE_DRIVER": "memory",
+    "EMAIL_DRIVER": "memory",
+    "CAPTCHA_DRIVER": "disabled",
+    "EDGE_CACHE_DRIVER": "noop",
+    "EMBEDDING_DRIVER": "local",
+    "APP_BASE_URL": "auto",
+    "PUBLIC_PORTFOLIO_URL": "auto",
+    "ASSET_PUBLIC_BASE_URL": "auto",
+    "PASSWORD_SCRYPT_N": "1024"
+  },
+  "env": {
+    "staging": {
+      "name": "stg-app",
+      "workers_dev": true,
+      "observability": {
+        "enabled": true,
+        "traces": {
+          "enabled": true
+        }
+      },
+      "assets": {
+        "directory": "./.cf-assets",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*", "/healthz", "/internal/*"]
+      },
+      "vars": {
+        "NODE_ENV": "production",
+        "STORE_DRIVER": "memory",
+        "STORAGE_DRIVER": "memory",
+        "CACHE_DRIVER": "memory",
+        "QUEUE_DRIVER": "memory",
+        "EMAIL_DRIVER": "memory",
+        "CAPTCHA_DRIVER": "disabled",
+        "EDGE_CACHE_DRIVER": "noop",
+        "EMBEDDING_DRIVER": "local",
+        "APP_BASE_URL": "auto",
+        "PUBLIC_PORTFOLIO_URL": "auto",
+        "ASSET_PUBLIC_BASE_URL": "auto",
+        "PASSWORD_SCRYPT_N": "1024"
+      }
+    }
+  }
+}

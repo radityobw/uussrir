@@ -1,0 +1,141 @@
+import { createWorkerAdapters } from '@uussrir/adapters/worker';
+import { parseEnv } from '@uussrir/validators';
+import { createApp } from './app.js';
+import { createSeededDemoStore } from './store/seed-demo.js';
+
+export interface StaticAssetsFetcher {
+  fetch(input: Request | string | URL, init?: RequestInit): Promise<Response>;
+}
+
+export interface WorkerExecutionContext {
+  waitUntil?(promise: Promise<unknown>): void;
+  passThroughOnException?(): void;
+}
+
+export interface WorkerEnv {
+  ASSETS?: StaticAssetsFetcher;
+  [key: string]: unknown;
+}
+
+function normalizeUrlVar(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'auto') {
+    return fallback;
+  }
+  return trimmed.replace(/\/$/, '');
+}
+
+export function extractStringEnv(rawEnv: WorkerEnv, requestOrigin: string): Record<string, string | undefined> {
+  const stringEnv: Record<string, string | undefined> = {};
+  for (const [key, val] of Object.entries(rawEnv)) {
+    if (typeof val === 'string') {
+      stringEnv[key] = val;
+    }
+  }
+
+  const appBaseUrl = normalizeUrlVar(rawEnv.APP_BASE_URL, requestOrigin);
+  const publicPortfolioUrl = normalizeUrlVar(rawEnv.PUBLIC_PORTFOLIO_URL, appBaseUrl);
+  const assetPublicBaseUrl = normalizeUrlVar(rawEnv.ASSET_PUBLIC_BASE_URL, `${appBaseUrl}/api/v1/local-storage`);
+
+  stringEnv.NODE_ENV = typeof rawEnv.NODE_ENV === 'string' && rawEnv.NODE_ENV ? rawEnv.NODE_ENV : 'production';
+  stringEnv.STORE_DRIVER =
+    typeof rawEnv.STORE_DRIVER === 'string' && rawEnv.STORE_DRIVER ? rawEnv.STORE_DRIVER : 'memory';
+  stringEnv.APP_BASE_URL = appBaseUrl;
+  stringEnv.PUBLIC_PORTFOLIO_URL = publicPortfolioUrl;
+  stringEnv.ASSET_PUBLIC_BASE_URL = assetPublicBaseUrl;
+  stringEnv.DATABASE_URL =
+    typeof rawEnv.DATABASE_URL === 'string' && rawEnv.DATABASE_URL ? rawEnv.DATABASE_URL : 'memory://cloudflare-worker';
+
+  const scryptRaw =
+    typeof rawEnv.PASSWORD_SCRYPT_N === 'string' && rawEnv.PASSWORD_SCRYPT_N.trim()
+      ? rawEnv.PASSWORD_SCRYPT_N.trim()
+      : stringEnv.STORE_DRIVER === 'memory'
+        ? '1024'
+        : undefined;
+  if (scryptRaw) {
+    stringEnv.PASSWORD_SCRYPT_N = scryptRaw;
+    if (typeof process !== 'undefined' && process.env) {
+      process.env.PASSWORD_SCRYPT_N = scryptRaw;
+    }
+  }
+
+  return stringEnv;
+}
+
+let cachedMemoryRuntime: Promise<{ app: ReturnType<typeof createApp>; signature: string }> | null = null;
+let cachedSignature = '';
+
+export function resetWorkerCacheForTests(): void {
+  cachedMemoryRuntime = null;
+  cachedSignature = '';
+}
+
+async function getMemoryApp(rawEnv: WorkerEnv, requestOrigin: string): Promise<ReturnType<typeof createApp>> {
+  const stringEnv = extractStringEnv(rawEnv, requestOrigin);
+  const env = parseEnv(stringEnv);
+  const signature = `${env.APP_BASE_URL}|${env.PUBLIC_PORTFOLIO_URL}|${env.ASSET_PUBLIC_BASE_URL}|${env.STORE_DRIVER}|${env.AUTH_SECRET}`;
+
+  if (!cachedMemoryRuntime || cachedSignature !== signature) {
+    cachedSignature = signature;
+    cachedMemoryRuntime = (async () => {
+      const adapters = createWorkerAdapters(env);
+      const parsedCost = Number(stringEnv.PASSWORD_SCRYPT_N);
+      const scryptCost = Number.isInteger(parsedCost) && parsedCost >= 1024 ? parsedCost : 1024;
+      const store = await createSeededDemoStore(adapters.embeddings, {
+        ownerPassword: stringEnv.DEMO_OWNER_PASSWORD,
+        studentPassword: stringEnv.DEMO_STUDENT_PASSWORD,
+        scryptCost,
+      });
+      return {
+        signature,
+        app: createApp({ env, adapters, store }),
+      };
+    })();
+  }
+
+  const runtime = await cachedMemoryRuntime;
+  return runtime.app;
+}
+
+function isWorkerApiPath(pathname: string): boolean {
+  return pathname === '/healthz' || pathname.startsWith('/api/') || pathname.startsWith('/internal/');
+}
+
+export function createWorkerFetchHandler() {
+  return {
+    async fetch(request: Request, rawEnv: WorkerEnv = {}, ctx?: WorkerExecutionContext): Promise<Response> {
+      const url = new URL(request.url);
+      if (!isWorkerApiPath(url.pathname) && rawEnv.ASSETS?.fetch) {
+        return rawEnv.ASSETS.fetch(request);
+      }
+
+      const stringEnv = extractStringEnv(rawEnv, url.origin);
+      const env = parseEnv(stringEnv);
+
+      if (env.STORE_DRIVER === 'postgres') {
+        const adapters = createWorkerAdapters(env);
+        const { createPostgresWorkspaceStore } = await import('./store/postgres-store.js');
+        const store = createPostgresWorkspaceStore(env.DATABASE_URL);
+        try {
+          const app = createApp({ env, adapters, store });
+          return await app.fetch(request);
+        } finally {
+          const closePromise = store.close?.();
+          if (closePromise) {
+            if (ctx?.waitUntil) {
+              ctx.waitUntil(closePromise);
+            } else {
+              await closePromise;
+            }
+          }
+        }
+      }
+
+      const app = await getMemoryApp(rawEnv, url.origin);
+      return app.fetch(request);
+    },
+  };
+}
+
+export default createWorkerFetchHandler();

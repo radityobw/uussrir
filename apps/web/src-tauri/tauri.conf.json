@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Meja Kerja Ibu Uus",
+  "version": "2.0.0",
+  "identifier": "id.my.uussrir.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://127.0.0.1:5174",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Meja Kerja Ibu Uus - SMPN 4 Kota Serang",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 960,
+        "minHeight": 640
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' https://app.uussrir.my.id; img-src 'self' data: blob: https://files.uussrir.my.id; media-src 'self' blob: https://files.uussrir.my.id; connect-src 'self' https://app.uussrir.my.id"
+    }
+  }
+}

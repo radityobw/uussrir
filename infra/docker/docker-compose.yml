@@ -1,0 +1,130 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: uussrir-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: uussrir
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d uussrir"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: uussrir-valkey
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: uussrir-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      sleep 3;
+      mc alias set local http://minio:9000 minioadmin minioadmin;
+      mc mb --ignore-existing local/uussrir-files;
+      mc mb --ignore-existing local/uussrir-backups;
+      exit 0;
+      "
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: uussrir-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  api-worker:
+    profiles: ["full"]
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api-worker
+    container_name: uussrir-api-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      STORE_DRIVER: postgres
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost}
+      PUBLIC_PORTFOLIO_URL: ${PUBLIC_PORTFOLIO_URL:-http://localhost:4321}
+      ASSET_PUBLIC_BASE_URL: ${ASSET_PUBLIC_BASE_URL:-http://localhost:9000/uussrir-files}
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/uussrir
+      CACHE_DRIVER: ioredis
+      REDIS_URL: redis://valkey:6379
+      QUEUE_DRIVER: bullmq
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: uussrir-files
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
+      S3_FORCE_PATH_STYLE: "true"
+      CAPTCHA_DRIVER: disabled
+      EDGE_CACHE_DRIVER: noop
+      EMAIL_DRIVER: smtp
+      SMTP_URL: smtp://mailpit:1025
+      AUTH_SECRET: ${AUTH_SECRET:-dev-local-auth-secret-32-chars-minimum}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:-dev-local-master-key-32-chars-minimum}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    profiles: ["full"]
+    image: caddy:2-alpine
+    container_name: uussrir-caddy
+    restart: unless-stopped
+    depends_on:
+      api-worker:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    ports:
+      - "80:80"
+      - "443:443"
+      - "4321:4321"
+    volumes:
+      - ${CADDYFILE_PATH:-../caddy/Caddyfile.local}:/etc/caddy/Caddyfile:ro
+      - ../../apps/portfolio/dist:/srv/portfolio-dist:ro
+      - ../../apps/web/dist:/srv/web-dist:ro
+
+volumes:
+  pgdata:
+  miniodata:

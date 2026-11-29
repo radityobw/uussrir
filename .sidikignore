@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.turbo/
+coverage/
+apps/portfolio/public/assets/*.glb
+**/*.png
+**/*.ico
+**/*.woff2

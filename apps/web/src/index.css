@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+:root {
+  --brand-navy: #0D3B66;
+  --brand-rose: #D65A71;
+  --brand-sage: #5F8F72;
+  --brand-gold: #C79A3A;
+  --brand-cream: #F6E8D2;
+  --bg-canvas: #FAF8F5;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: #1A2433;
+  font-family: 'Inter', system-ui, sans-serif;
+  overflow-x: clip;
+}
+
+h1, h2, h3, .font-display {
+  font-family: 'Lora', Georgia, serif;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}

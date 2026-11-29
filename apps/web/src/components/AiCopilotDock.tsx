@@ -1,0 +1,1304 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  FileAudio,
+  FileText,
+  Image,
+  Maximize2,
+  Mic,
+  Minimize2,
+  Paperclip,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Video,
+  X,
+} from 'lucide-react';
+import {
+  chatAiCopilotApi,
+  completeUploadApi,
+  confirmAiWorkflowApi,
+  initUploadApi,
+  undoAiMutationApi,
+  uploadFileToPresignedUrl,
+  type AiChatAttachmentInput,
+} from '../lib/api';
+
+type RoutePath =
+  | '/login'
+  | '/join'
+  | '/s/:token'
+  | '/exam/:attemptId'
+  | '/teacher/dashboard'
+  | '/teacher/materials'
+  | '/teacher/forms'
+  | '/teacher/assessments'
+  | '/teacher/rpm'
+  | '/teacher/word'
+  | '/teacher/students'
+  | '/teacher/grades'
+  | '/teacher/trash'
+  | '/teacher/settings'
+  | '/student/activate/:token'
+  | '/student/dashboard'
+  | '/student/materials';
+
+export type MediaKind = 'image' | 'video' | 'audio' | 'document';
+
+interface ChatAttachment {
+  id: string;
+  kind: MediaKind;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  previewUrl?: string;
+  file?: File;
+  fileId?: string;
+}
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  tierBadge?: string;
+  attachments?: ChatAttachment[];
+  citations?: Array<{ label: string; route: RoutePath }>;
+}
+
+const MAX_ATTACHMENTS = 5;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+const ROUTE_CONTEXT_LABEL: Record<string, string> = {
+  '/teacher/dashboard': 'Beranda',
+  '/teacher/materials': 'Bahan Ajar',
+  '/teacher/assessments': 'Kuis & Ujian Live',
+  '/teacher/forms': 'Formulir Siswa',
+  '/teacher/rpm': 'Rencana Ajar (RPM)',
+  '/teacher/word': 'Dokumen Word',
+  '/teacher/students': 'Siswa & Kelas',
+  '/teacher/grades': 'Daftar Nilai',
+  '/teacher/trash': 'Tempat Sampah',
+  '/teacher/settings': 'Keamanan & Sinkronisasi',
+};
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function detectMediaKind(file: File): MediaKind {
+  if (file.type.startsWith('image/')) return 'image';
+  if (file.type.startsWith('video/')) return 'video';
+  if (file.type.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+function toUploadCategory(
+  file: File,
+  kind: MediaKind
+): 'pdf' | 'docx' | 'xlsx' | 'csv' | 'pptx' | 'image' | 'txt' | 'zip' | 'audio' | 'video' {
+  if (kind === 'image') return 'image';
+  if (kind === 'video') return 'video';
+  if (kind === 'audio') return 'audio';
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? 'pdf';
+  if (ext === 'docx' || ext === 'xlsx' || ext === 'csv' || ext === 'pptx' || ext === 'txt' || ext === 'zip') {
+    return ext;
+  }
+  return 'pdf';
+}
+
+function getFriendlyActionTitle(toolName: string): string {
+  switch (toolName) {
+    case 'update_material_visibility':
+      return 'Bagikan atau tutup akses bahan ajar';
+    case 'publish_grades':
+      return 'Tampilkan nilai ke Portal Siswa';
+    case 'publish_form':
+      return 'Terbitkan formulir untuk diisi';
+    case 'approve_form_submission':
+      return 'Setujui tanggapan atau pendaftaran formulir';
+    case 'reject_form_submission':
+      return 'Tolak tanggapan formulir';
+    case 'publish_assessment':
+      return 'Terbitkan paket kuis ke kelas';
+    case 'create_live_session':
+      return 'Buka ruang kuis live kelas';
+    case 'control_live_session':
+      return 'Atur status ruang kuis live';
+    case 'grant_parental_consent':
+      return 'Catat izin orang tua/wali murid';
+    case 'promote_student':
+      return 'Pindahkan atau naikkan kelas siswa';
+    case 'restore_rpm_version':
+      return 'Pulihkan salinan versi RPM sebelumnya';
+    case 'restore_trash_item':
+      return 'Pulihkan data dari Tempat Sampah';
+    case 'update_material_title':
+      return 'Perbarui judul bahan ajar';
+    case 'delete_material':
+      return 'Pindahkan bahan ajar ke Tempat Sampah';
+    case 'delete_folder':
+      return 'Pindahkan folder ke Tempat Sampah';
+    case 'delete_academic_year':
+      return 'Hapus tahun ajaran';
+    case 'delete_class':
+      return 'Pindahkan kelas ke Tempat Sampah';
+    case 'delete_student':
+      return 'Pindahkan data siswa ke Tempat Sampah';
+    case 'delete_announcement':
+      return 'Hapus pengumuman aktif';
+    case 'delete_form':
+      return 'Pindahkan formulir ke Tempat Sampah';
+    case 'delete_curriculum':
+      return 'Pindahkan topik kurikulum ke Tempat Sampah';
+    case 'delete_rpm':
+      return 'Pindahkan dokumen RPM ke Tempat Sampah';
+    case 'publish_lkm_material':
+      return 'Terbitkan LKM ke Bahan Ajar siswa';
+    case 'publish_word_document_material':
+      return 'Bagikan dokumen Word ke Bahan Ajar';
+    case 'move_document_folder':
+      return 'Pindahkan dokumen ke folder';
+    case 'delete_calendar_event':
+      return 'Hapus agenda dari kalender akademik';
+    case 'delete_academic_calendar':
+      return 'Hapus kalender akademik 1 tahun';
+    case 'delete_assessment':
+      return 'Pindahkan paket kuis ke Tempat Sampah';
+    case 'delete_grade':
+      return 'Hapus entri nilai';
+    case 'bulk_delete':
+      return 'Pindahkan beberapa item ke Tempat Sampah';
+    default:
+      return 'Perubahan data penting';
+  }
+}
+
+function getRouteLinkLabel(route: RoutePath): string {
+  switch (route) {
+    case '/teacher/materials':
+      return 'Buka Bahan Ajar';
+    case '/teacher/rpm':
+      return 'Buka Kalender & RPM';
+    case '/teacher/word':
+      return 'Buka Dokumen Word';
+    case '/teacher/students':
+      return 'Buka Siswa & Kelas';
+    case '/teacher/forms':
+      return 'Buka Formulir Siswa';
+    case '/teacher/assessments':
+      return 'Buka Kuis & Ujian';
+    case '/teacher/grades':
+      return 'Buka Daftar Nilai';
+    case '/teacher/trash':
+      return 'Buka Tempat Sampah';
+    case '/teacher/settings':
+      return 'Buka Pengaturan Akun';
+    default:
+      return 'Buka Beranda';
+  }
+}
+
+const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; prompt: string }> }> = [
+  {
+    group: 'Ringkasan & Pencarian',
+    items: [
+      { label: 'Ringkas ruang kerja', prompt: 'Ringkas ruang kerja semua fitur hari ini' },
+      { label: 'Lihat daftar kelas', prompt: 'Lihat daftar kelas aktif' },
+      { label: 'Cek isi tempat sampah', prompt: 'Lihat tempat sampah' },
+    ],
+  },
+  {
+    group: 'Kalender, RPM, LKM & Dokumen Word',
+    items: [
+      { label: 'Buat surat wali murid', prompt: 'Buat surat wali murid undangan pertemuan kelas 8A' },
+      { label: 'Buat handout Bahasa Inggris', prompt: 'Buat handout Bahasa Inggris Descriptive Text Kelas 8' },
+      { label: 'Pindahkan dokumen ke folder', prompt: 'Pindahkan surat Undangan Pertemuan ke folder Surat Resmi' },
+      { label: 'Bagikan handout ke Bahan Ajar', prompt: 'Bagikan handout Bahasa Inggris ke kelas 8A' },
+      { label: 'Buat kalender 1 tahun', prompt: 'Buat kalender akademik Bahasa Inggris Kelas 8 1 tahun' },
+      { label: 'Tambah libur kalender', prompt: 'Tambah libur kalender 2026-10-15 Rapat MGMP Bahasa Inggris' },
+      { label: 'Geser pertemuan kalender', prompt: 'Geser pertemuan kalender dari 2026-07-14 ke 2026-07-21' },
+      { label: 'Buat RPM + LKM baru', prompt: 'Buat RPM kelas 8 tentang Invitation Letter' },
+      { label: 'Atur mode Pengolah Kata F4', prompt: 'Aktifkan mode pengolah kata RPM kertas F4 lanskap' },
+      { label: 'Terbitkan LKM ke siswa', prompt: 'Terbitkan LKM Invitation Letter ke kelas 8A' },
+      { label: 'Salin RPM ke 8B', prompt: 'Salin RPM Descriptive Text ke kelas 8B' },
+      { label: 'Lihat riwayat versi RPM', prompt: 'Lihat versi RPM Descriptive Text' },
+      { label: 'Lihat template format RPM', prompt: 'Lihat template RPM yang tersedia' },
+      { label: 'Tambah topik kurikulum', prompt: 'Tambah kurikulum kelas 8 Expressing Appreciation' },
+    ],
+  },
+  {
+    group: 'Bahan Ajar & Folder',
+    items: [
+      { label: 'Buat bahan ajar baru', prompt: 'Buat bahan ajar Greeting Cards Kelas 8' },
+      { label: 'Buat folder baru', prompt: 'Buat folder bahan ajar Latihan Kosakata' },
+      { label: 'Bagikan materi ke umum', prompt: 'Bagikan materi Descriptive Text ke publik' },
+    ],
+  },
+  {
+    group: 'Kelas, Siswa & Pengumuman',
+    items: [
+      { label: 'Tambah kelas 8C', prompt: 'Buat kelas 8C' },
+      { label: 'Tambah siswa baru', prompt: 'Tambah siswa Rina Putri NIS 20260899' },
+      { label: 'Naikkan kelas siswa', prompt: 'Naikkan siswa Siti Aminah ke kelas 8B' },
+      { label: 'Buat pengumuman kelas', prompt: 'Buat pengumuman untuk kelas 8A: Bawa kamus Bahasa Inggris besok' },
+    ],
+  },
+  {
+    group: 'Kuis, Formulir & Nilai',
+    items: [
+      { label: 'Buat draf kuis baru', prompt: 'Buat kuis Narrative Text' },
+      { label: 'Buka ruang kuis live', prompt: 'Buka ruang live untuk kuis Descriptive Text kelas 8A' },
+      { label: 'Buat formulir survei', prompt: 'Buat formulir Survei Minat Belajar Siswa' },
+      { label: 'Cek tanggapan formulir', prompt: 'Lihat tanggapan formulir siswa' },
+      { label: 'Setujui kiriman formulir', prompt: 'Setujui kiriman formulir yang menunggu' },
+      { label: 'Catat nilai siswa', prompt: 'Input nilai Siti Aminah tugas Descriptive Text 92' },
+      { label: 'Cek antrean koreksi foto & suara', prompt: 'Lihat antrean koreksi foto dan suara siswa' },
+    ],
+  },
+];
+
+function getFriendlyTierBadge(tier: number): string {
+  switch (tier) {
+    case 0:
+      return 'Info Ruang Kerja';
+    case 1:
+      return 'Selesai (Bisa Dibatalkan)';
+    case 2:
+      return 'Menunggu Izin Ibu';
+    case 3:
+      return 'Dilindungi Keamanan';
+    default:
+      return 'Info Asisten';
+  }
+}
+
+function buildMultimodalFallbackReply(attachments: ChatAttachment[], promptText: string): string {
+  const kinds = new Set(attachments.map((a) => a.kind));
+  const hints: string[] = [];
+  if (kinds.has('image')) {
+    hints.push('foto/gambar bisa dibaca tulisannya untuk dirangkum ke RPM atau dikoreksi (nama siswa disamarkan otomatis)');
+  }
+  if (kinds.has('audio')) {
+    hints.push('rekaman suara bisa ditranskrip atau dijadikan bahan latihan mendengarkan (listening)');
+  }
+  if (kinds.has('video')) {
+    hints.push('video pembelajaran dapat diringkas topiknya atau dibuatkan pertanyaan pemahaman');
+  }
+  if (kinds.has('document')) {
+    hints.push('dokumen PDF/Word dapat diringkas menjadi Tujuan Pembelajaran dan daftar kosakata');
+  }
+  const names = attachments.map((a) => a.filename).join(', ');
+  const prefix = promptText
+    ? `Lampiran diterima (${names}) bersama permintaan: "${promptText}". `
+    : `Lampiran diterima (${names}). `;
+  return `${prefix}Berdasarkan berkas tersebut, ${hints.join('; ')}. Silakan beri tahu bagian mana yang ingin Ibu olah terlebih dahulu.`;
+}
+
+function getContextSuggestions(activeRoute: string): Array<{
+  label: string;
+  prompt: string;
+  tier: 0 | 1 | 2 | 3;
+  tool?: string;
+}> {
+  if (activeRoute === '/teacher/word') {
+    return [
+      {
+        label: 'Buat surat pemberitahuan wali murid',
+        prompt: 'Buat surat wali murid undangan pertemuan kelas 8A',
+        tier: 1,
+        tool: 'create_word_document',
+      },
+      {
+        label: 'Rapikan dokumen ke folder',
+        prompt: 'Pindahkan dokumen ke folder Arsip',
+        tier: 1,
+        tool: 'move_document_folder',
+      },
+      {
+        label: 'Bagikan handout ke Bahan Ajar',
+        prompt: 'Bagikan handout ke kelas 8A',
+        tier: 2,
+        tool: 'publish_word_document_material',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/rpm') {
+    return [
+      {
+        label: 'Ringkas materi Descriptive Text Kelas 8',
+        prompt: 'Ringkas Capaian dan Tujuan Pembelajaran Descriptive Text Kelas 8 dari bahan ajar aktif.',
+        tier: 0,
+      },
+      {
+        label: 'Rapikan judul modul ajar',
+        prompt: 'Perbarui subjudul draf modul Descriptive Text',
+        tier: 1,
+        tool: 'update_material_title',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/materials') {
+    return [
+      {
+        label: 'Cari bahan ajar Kelas 8',
+        prompt: 'Cari bahan ajar Bahasa Inggris Kelas 8 beserta halamannya.',
+        tier: 0,
+      },
+      {
+        label: 'Bagikan ringkasan ke halaman umum',
+        prompt: 'Bagikan ringkasan materi tenses ke halaman profil umum',
+        tier: 2,
+        tool: 'update_material_visibility',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/assessments') {
+    return [
+      {
+        label: 'Cek ruang live & PIN aktif',
+        prompt: 'Lihat daftar ruang live aktif',
+        tier: 0,
+      },
+      {
+        label: 'Buka ruang kuis live kelas 8A',
+        prompt: 'Buka ruang live untuk kuis Descriptive Text kelas 8A',
+        tier: 2,
+        tool: 'create_live_session',
+      },
+      {
+        label: 'Jeda ruang kuis live sementara',
+        prompt: 'Jeda ruang live aktif',
+        tier: 2,
+        tool: 'control_live_session',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/students') {
+    return [
+      {
+        label: 'Lihat daftar kelas & siswa',
+        prompt: 'Lihat daftar siswa aktif',
+        tier: 0,
+      },
+      {
+        label: 'Pindahkan / naikkan kelas siswa',
+        prompt: 'Naikkan siswa Siti Aminah ke kelas 8B',
+        tier: 2,
+        tool: 'promote_student',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/grades') {
+    return [
+      {
+        label: 'Cek nilai yang perlu diperiksa',
+        prompt: 'Ringkas nilai siswa yang masih perlu diperiksa di Daftar Nilai.',
+        tier: 0,
+      },
+      {
+        label: 'Tampilkan nilai ke siswa (perlu izin)',
+        prompt: 'Tampilkan nilai hasil kuis yang sudah disahkan ke Portal Siswa',
+        tier: 2,
+        tool: 'publish_grades',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/forms') {
+    return [
+      {
+        label: 'Lihat tanggapan formulir masuk',
+        prompt: 'Lihat tanggapan formulir siswa',
+        tier: 0,
+      },
+      {
+        label: 'Setujui kiriman formulir menunggu',
+        prompt: 'Setujui kiriman formulir yang menunggu',
+        tier: 2,
+        tool: 'approve_form_submission',
+      },
+      {
+        label: 'Terbitkan draf formulir',
+        prompt: 'Terbitkan formulir Survei Minat Belajar',
+        tier: 2,
+        tool: 'publish_form',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/trash') {
+    return [
+      {
+        label: 'Lihat isi Tempat Sampah',
+        prompt: 'Lihat tempat sampah',
+        tier: 0,
+      },
+      {
+        label: 'Pulihkan data dari Tempat Sampah',
+        prompt: 'Pulihkan item dari tempat sampah',
+        tier: 2,
+        tool: 'restore_trash_item',
+      },
+    ];
+  }
+  if (activeRoute === '/teacher/settings') {
+    return [
+      {
+        label: 'Ringkas ruang kerja hari ini',
+        prompt: 'Ringkas ruang kerja semua fitur hari ini',
+        tier: 0,
+      },
+      {
+        label: 'Cek antrean koreksi foto & suara',
+        prompt: 'Lihat antrean koreksi foto dan suara siswa',
+        tier: 0,
+      },
+    ];
+  }
+  return [
+    {
+      label: 'Ringkas bahan ajar Kelas 8',
+      prompt: 'Ringkas bahan ajar Bahasa Inggris Kelas 8 yang siap dipakai mengajar.',
+      tier: 0,
+    },
+    {
+      label: 'Rapikan judul materi Kelas 8A',
+      prompt: 'Rapikan judul materi Descriptive Text Kelas 8A',
+      tier: 1,
+      tool: 'update_material_title',
+    },
+    {
+      label: 'Bagikan materi ke halaman umum',
+      prompt: 'Bagikan materi ini ke halaman profil umum agar bisa dibuka siswa',
+      tier: 2,
+      tool: 'update_material_visibility',
+    },
+  ];
+}
+
+export function AiCopilotDock({
+  activeRoute,
+  open,
+  wide,
+  onToggleWide,
+  onClose,
+  onNavigate,
+}: {
+  activeRoute: string;
+  open: boolean;
+  wide: boolean;
+  onToggleWide: () => void;
+  onClose: () => void;
+  onNavigate: (next: RoutePath) => void;
+}) {
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [stagedAttachments, setStagedAttachments] = useState<ChatAttachment[]>([]);
+  const [recordingAudio, setRecordingAudio] = useState(false);
+  const [showAllCommands, setShowAllCommands] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 'welcome-1',
+      role: 'assistant',
+      tierBadge: 'Siap Membantu',
+      text: 'Halo Ibu Uus. Saya siap membantu mengelola semua menu di sini: Kalender Akademik, RPM & LKM, Kurikulum, Bahan Ajar, Folder, Kelas, Siswa, Pengumuman, Formulir, Kuis, dan Daftar Nilai. Perubahan ringan bisa dibatalkan dengan 1 klik, dan tindakan penting selalu meminta izin Ibu terlebih dahulu.',
+    },
+  ]);
+  const [pendingWorkflow, setPendingWorkflow] = useState<{
+    id: string;
+    toolName: string;
+    impact: string;
+    localOnly?: boolean;
+  } | null>(null);
+  const [undoItem, setUndoItem] = useState<{ id: string; summary: string; localOnly?: boolean } | null>(null);
+
+  const listEndRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
+  const objectUrlsRef = useRef<string[]>([]);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+
+  useEffect(() => {
+    listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, pendingWorkflow, undoItem, open, stagedAttachments.length]);
+
+  useEffect(() => {
+    return () => {
+      for (const url of objectUrlsRef.current) {
+        URL.revokeObjectURL(url);
+      }
+      recorderRef.current?.stream.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  if (!open) return null;
+
+  const contextLabel = ROUTE_CONTEXT_LABEL[activeRoute] ?? 'Meja Kerja Ibu Uus';
+  const suggestions = getContextSuggestions(activeRoute);
+
+  const stageFiles = (incoming: FileList | File[]) => {
+    setAttachError(null);
+    const list = Array.from(incoming);
+    if (list.length === 0) return;
+
+    const nextItems: ChatAttachment[] = [];
+    for (const file of list) {
+      if (stagedAttachments.length + nextItems.length >= MAX_ATTACHMENTS) {
+        setAttachError(`Maksimal ${MAX_ATTACHMENTS} lampiran dalam satu pesan.`);
+        break;
+      }
+      if (file.name.toLowerCase().endsWith('.svg') || file.type.toLowerCase() === 'image/svg+xml') {
+        setAttachError('Format gambar SVG tidak didukung demi keamanan. Gunakan PNG, JPG, atau WebP.');
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        setAttachError(`Ukuran "${file.name}" melebihi batas 25 MB per file.`);
+        continue;
+      }
+      const kind = detectMediaKind(file);
+      const previewUrl = URL.createObjectURL(file);
+      objectUrlsRef.current.push(previewUrl);
+      nextItems.push({
+        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        kind,
+        filename: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: Math.max(1, file.size),
+        previewUrl,
+        file,
+      });
+    }
+    if (nextItems.length > 0) {
+      setStagedAttachments((prev) => [...prev, ...nextItems]);
+    }
+  };
+
+  const removeStagedAttachment = (id: string) => {
+    setStagedAttachments((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleToggleRecording = async () => {
+    setAttachError(null);
+    if (recordingAudio && recorderRef.current) {
+      recorderRef.current.stop();
+      setRecordingAudio(false);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setAttachError('Peramban tidak mendukung rekam suara langsung. Gunakan tombol Suara untuk melampirkan file audio.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recordChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(recordChunksRef.current, { type: mimeType });
+        if (blob.size > 0) {
+          const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+          const file = new File([blob], `rekaman-suara-${Date.now()}.${ext}`, { type: mimeType });
+          stageFiles([file]);
+        }
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecordingAudio(true);
+    } catch {
+      setAttachError('Izin mikrofon belum dibuka. Ibu tetap bisa melampirkan file audio lewat tombol Suara.');
+      setRecordingAudio(false);
+    }
+  };
+
+  const runCopilotRequest = async (promptText: string, requestedTool?: string, simulatedTier?: 0 | 1 | 2 | 3) => {
+    const clean = promptText.trim();
+    const attachedNow = [...stagedAttachments];
+    if ((!clean && attachedNow.length === 0) || sending) return;
+
+    setAttachError(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        text: clean,
+        attachments: attachedNow.length > 0 ? attachedNow : undefined,
+      },
+    ]);
+    setInput('');
+    setStagedAttachments([]);
+    setSending(true);
+
+    try {
+      const uploadedMeta: AiChatAttachmentInput[] = [];
+      for (const att of attachedNow) {
+        let fileId = att.fileId;
+        if (att.file && !fileId) {
+          const init = await initUploadApi({
+            filename: att.filename,
+            mimeType: att.mimeType,
+            sizeBytes: att.sizeBytes,
+            category: toUploadCategory(att.file, att.kind),
+          });
+          await uploadFileToPresignedUrl(init.putUrl, att.file, att.mimeType);
+          const headerSlice = new Uint8Array(await att.file.slice(0, 4096).arrayBuffer());
+          const sampleBase64 = btoa(String.fromCharCode(...headerSlice));
+          await completeUploadApi({
+            fileId: init.fileId,
+            objectKey: init.objectKey,
+            sampleBase64,
+          });
+          fileId = init.fileId;
+        }
+        uploadedMeta.push({
+          fileId,
+          filename: att.filename,
+          mimeType: att.mimeType,
+          kind: att.kind,
+          sizeBytes: att.sizeBytes,
+        });
+      }
+
+      const res = await chatAiCopilotApi({
+        message: clean,
+        requestedTool,
+        activeRoute,
+        toolArgs:
+          requestedTool === 'update_material_visibility'
+            ? { visibility: 'public' }
+            : undefined,
+        attachments: uploadedMeta.length > 0 ? uploadedMeta : undefined,
+      });
+      setPreviewMode(false);
+      const citeRoute = (res.actionRoute as RoutePath | undefined) ?? undefined;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          tierBadge: getFriendlyTierBadge(res.tier),
+          text: res.reply,
+          citations: citeRoute ? [{ label: getRouteLinkLabel(citeRoute), route: citeRoute }] : undefined,
+        },
+      ]);
+      if (res.workflow) {
+        setPendingWorkflow({
+          id: res.workflow.id,
+          toolName: res.workflow.toolName,
+          impact: res.impactSummary ?? 'Perubahan ini mengubah data penting atau menghapus item ke Tempat Sampah.',
+        });
+      }
+      if (res.mutationSnapshot) {
+        setUndoItem({
+          id: res.mutationSnapshot.id,
+          summary: 'Perubahan sudah diterapkan. Ingin kembalikan seperti semula?',
+        });
+        window.dispatchEvent(
+          new CustomEvent('uussrir:workspace-mutated', {
+            detail: { module: res.mutatedModule, route: res.actionRoute },
+          })
+        );
+      }
+    } catch {
+      // Fallback preview mode when backend API on :8080 is not running in this local session
+      setPreviewMode(true);
+      const lowerClean = clean.toLowerCase();
+      const effectiveTier =
+        simulatedTier ??
+        (lowerClean.includes('sandi') ||
+        lowerClean.includes('rahasia') ||
+        lowerClean.includes('byok') ||
+        lowerClean.includes('sql') ||
+        requestedTool === 'read_byok_keys'
+          ? 3
+          : requestedTool === 'update_material_visibility' || requestedTool === 'publish_grades'
+            ? 2
+            : requestedTool === 'update_material_title'
+              ? 1
+              : 0);
+
+      if (effectiveTier === 3) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Dilindungi Keamanan',
+            text: 'Maaf Ibu, demi keamanan akun, Asisten tidak diizinkan membuka kata sandi, kunci rahasia, atau pengaturan inti sistem.',
+          },
+        ]);
+      } else if (effectiveTier === 2) {
+        const toolName = requestedTool ?? 'update_material_visibility';
+        setPendingWorkflow({
+          id: `prev-wf-${Date.now()}`,
+          toolName,
+          impact: 'Perubahan ini akan langsung terlihat oleh siswa atau pengunjung halaman umum.',
+          localOnly: true,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Menunggu Izin Ibu',
+            text: `Untuk menjalankan "${getFriendlyActionTitle(toolName)}", silakan konfirmasi terlebih dahulu pada kotak persetujuan di bawah.`,
+          },
+        ]);
+      } else if (effectiveTier === 1) {
+        setUndoItem({
+          id: `prev-undo-${Date.now()}`,
+          summary: 'Perubahan kecil sudah diterapkan. Ingin kembalikan seperti semula?',
+          localOnly: true,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Selesai (Bisa Dibatalkan)',
+            text: `Pembaruan ringan "${clean}" sudah diterapkan. Bila kurang sesuai, klik "Batalkan Perubahan" di bawah.`,
+          },
+        ]);
+      } else if (attachedNow.length > 0) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Lampiran Diterima',
+            text: buildMultimodalFallbackReply(attachedNow, clean),
+            citations: [{ label: 'Simpan ke Bahan Ajar', route: '/teacher/materials' }],
+          },
+        ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Info Bahan Ajar',
+            text: `Pada halaman ${contextLabel}, topik yang aktif saat ini meliputi Descriptive Text (Kelas 8A) serta daftar bahan ajar yang siap digunakan di kelas.`,
+            citations: [
+              { label: 'Materi Descriptive Text 8A', route: '/teacher/materials' },
+              { label: 'Rencana Ajar (RPM) Kelas 8', route: '/teacher/rpm' },
+            ],
+          },
+        ]);
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleConfirmTier2 = async (decision: 'approve' | 'cancel') => {
+    if (!pendingWorkflow) return;
+    let confirmRes: { workflow: { id: string; status: string }; reply?: string; actionRoute?: string; mutatedModule?: string } | null = null;
+    if (!pendingWorkflow.localOnly) {
+      try {
+        confirmRes = await confirmAiWorkflowApi(pendingWorkflow.id, decision);
+      } catch (err) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Gagal Memproses',
+            text: err instanceof Error ? err.message : 'Gagal memproses persetujuan saat ini. Silakan coba lagi.',
+          },
+        ]);
+        return;
+      }
+    }
+    const friendlyAction = getFriendlyActionTitle(pendingWorkflow.toolName);
+    const citeRoute = (confirmRes?.actionRoute as RoutePath | undefined) ?? undefined;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        tierBadge: decision === 'approve' ? 'Disetujui Ibu' : 'Dibatalkan',
+        text:
+          confirmRes?.reply ||
+          (decision === 'approve'
+            ? `Permintaan "${friendlyAction}" sudah disetujui dan dijalankan.`
+            : `Permintaan "${friendlyAction}" dibatalkan tanpa mengubah data apa pun.`),
+        citations:
+          decision === 'approve' && citeRoute
+            ? [{ label: getRouteLinkLabel(citeRoute), route: citeRoute }]
+            : undefined,
+      },
+    ]);
+    if (decision === 'approve' && !pendingWorkflow.localOnly) {
+      window.dispatchEvent(
+        new CustomEvent('uussrir:workspace-mutated', {
+          detail: { module: confirmRes?.mutatedModule, route: confirmRes?.actionRoute },
+        })
+      );
+    }
+    setPendingWorkflow(null);
+  };
+
+  const handleUndo = async () => {
+    if (!undoItem) return;
+    if (!undoItem.localOnly) {
+      try {
+        await undoAiMutationApi(undoItem.id);
+        window.dispatchEvent(new CustomEvent('uussrir:workspace-mutated', { detail: { module: 'undo' } }));
+      } catch (err) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Gagal Membatalkan',
+            text: err instanceof Error ? err.message : 'Gagal membatalkan perubahan terakhir. Silakan coba lagi.',
+          },
+        ]);
+        return;
+      }
+    }
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        tierBadge: 'Dikembalikan',
+        text: 'Perubahan terakhir berhasil dibatalkan dan data kembali seperti semula.',
+      },
+    ]);
+    setUndoItem(null);
+  };
+
+  return (
+    <aside
+      aria-label="Panel Asisten Mengajar"
+      className={`fixed inset-y-0 right-0 z-40 flex max-w-full flex-col border-l border-[#E2D9C8] bg-[#FFFFFF] shadow-xl transition-[width] lg:static lg:z-10 lg:shrink-0 lg:shadow-none ${
+        wide ? 'w-full sm:w-[440px]' : 'w-full sm:w-[340px]'
+      }`}
+    >
+      {/* Top Panel Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-[#E2D9C8] bg-[#FAF8F5] px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0D3B66] text-[#C79A3A]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <span className="truncate font-display text-sm font-bold text-[#0D3B66]">Asisten Mengajar</span>
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-xs text-[#4B586B]">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#5F8F72]" />
+            <span className="truncate">Halaman: {contextLabel}</span>
+            {previewMode && (
+              <span className="shrink-0 rounded bg-[#FEF6E2] px-1.5 py-0.5 text-[11px] font-semibold text-[#7A5A12]">
+                Mode Contoh
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggleWide}
+            aria-label={wide ? 'Perkecil panel asisten' : 'Perlebar panel asisten'}
+            className="hidden cursor-pointer rounded-lg p-1.5 text-[#4B586B] hover:bg-[#E2D9C8]/50 hover:text-[#0D3B66] lg:inline-flex"
+          >
+            {wide ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup panel Asisten Mengajar"
+            className="cursor-pointer rounded-lg p-1.5 text-[#4B586B] hover:bg-[#E2D9C8]/50 hover:text-[#0D3B66]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Chat History & Safety Cards */}
+      <div className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#6E7A8A]">Saran Cepat</span>
+          <button
+            type="button"
+            onClick={() => setShowAllCommands((v) => !v)}
+            className="cursor-pointer text-[11px] font-semibold text-[#0D3B66] underline"
+          >
+            {showAllCommands ? 'Tutup Panduan Semua Fitur' : 'Lihat Contoh Semua Fitur (12 Menu)'}
+          </button>
+        </div>
+
+        {showAllCommands && (
+          <div className="space-y-2 rounded-xl border border-[#C4B7A0] bg-[#FAF8F5] p-3 text-xs">
+            {ALL_MODULE_EXAMPLES.map((grp) => (
+              <div key={grp.group}>
+                <div className="mb-1 text-[11px] font-bold text-[#7A5A12]">{grp.group}</div>
+                <div className="flex flex-wrap gap-1">
+                  {grp.items.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => {
+                        setShowAllCommands(false);
+                        void runCopilotRequest(item.prompt);
+                      }}
+                      className="cursor-pointer rounded-lg border border-[#E2D9C8] bg-white px-2 py-1 text-[11px] font-medium text-[#0D3B66] hover:border-[#0D3B66]"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-1.5">
+          {suggestions.map((sug) => (
+            <button
+              key={sug.label}
+              type="button"
+              onClick={() => void runCopilotRequest(sug.prompt, sug.tool, sug.tier)}
+              className="cursor-pointer rounded-full border border-[#E2D9C8] bg-[#FAF8F5] px-3 py-1.5 text-left text-xs font-medium text-[#0D3B66] transition-colors hover:border-[#0D3B66] hover:bg-[#F6E8D2]/60"
+            >
+              {sug.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="space-y-3 pt-1">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`min-w-0 overflow-hidden break-words rounded-2xl p-3.5 text-sm leading-relaxed ${
+                msg.role === 'user'
+                  ? 'ml-4 bg-[#0D3B66] text-white'
+                  : 'mr-2 border border-[#E2D9C8] bg-[#FAF8F5] text-[#1E293B]'
+              }`}
+            >
+              {msg.tierBadge && (
+                <div className="mb-1 inline-block rounded bg-[#F6E8D2] px-2 py-0.5 text-[11px] font-bold text-[#0D3B66]">
+                  {msg.tierBadge}
+                </div>
+              )}
+
+              {msg.attachments && msg.attachments.length > 0 && (
+                <div className="mb-2 space-y-2">
+                  {msg.attachments.map((att) => (
+                    <div key={att.id} className="max-w-full overflow-hidden rounded-xl border border-white/20 bg-black/10 p-1.5">
+                      {att.kind === 'image' && att.previewUrl ? (
+                        <div>
+                          <img
+                            src={att.previewUrl}
+                            alt={att.filename}
+                            className="max-h-48 w-full rounded-lg object-cover"
+                          />
+                          <div className="mt-1 truncate px-1 text-[11px] opacity-90">{att.filename}</div>
+                        </div>
+                      ) : att.kind === 'video' && att.previewUrl ? (
+                        <div>
+                          <video
+                            src={att.previewUrl}
+                            controls
+                            playsInline
+                            className="max-h-48 w-full rounded-lg bg-black"
+                          />
+                          <div className="mt-1 truncate px-1 text-[11px] opacity-90">{att.filename}</div>
+                        </div>
+                      ) : att.kind === 'audio' && att.previewUrl ? (
+                        <div className="space-y-1 p-1">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                            <FileAudio className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{att.filename}</span>
+                          </div>
+                          <audio src={att.previewUrl} controls className="w-full max-w-full" />
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-white/95 px-2.5 py-2 text-xs text-[#0D3B66]">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <FileText className="h-4 w-4 shrink-0 text-[#C79A3A]" />
+                            <span className="truncate font-semibold">{att.filename}</span>
+                          </div>
+                          <span className="shrink-0 text-[11px] text-[#6E7A8A]">
+                            {formatFileSize(att.sizeBytes)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {msg.text && <div>{msg.text}</div>}
+
+              {msg.citations && msg.citations.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {msg.citations.map((cit) => (
+                    <button
+                      key={cit.label}
+                      type="button"
+                      onClick={() => onNavigate(cit.route)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#C79A3A]/50 bg-white px-2.5 py-1 text-xs font-semibold text-[#0D3B66] hover:bg-[#FEF6E2]"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-[#C79A3A]" />
+                      <span>{cit.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {undoItem && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#5F8F72] bg-[#EFF7F1] p-3.5 text-xs text-[#2F5B40]">
+            <span>{undoItem.summary}</span>
+            <button
+              type="button"
+              onClick={() => void handleUndo()}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#5F8F72] px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Batalkan Perubahan
+            </button>
+          </div>
+        )}
+
+        {pendingWorkflow && (
+          <div className="rounded-2xl border border-[#C79A3A] bg-[#FEF6E2] p-4 text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-[#7A5A12]">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>Perlu Persetujuan Ibu</span>
+            </div>
+            <div className="mt-1.5 text-sm font-semibold text-[#0D3B66]">
+              {getFriendlyActionTitle(pendingWorkflow.toolName)}
+            </div>
+            <p className="mt-1 text-xs text-[#4B586B]">{pendingWorkflow.impact}</p>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={() => void handleConfirmTier2('cancel')}
+                className="flex-1 cursor-pointer rounded-lg border border-[#C4B7A0] bg-white py-2 text-xs font-semibold text-[#4B586B]"
+              >
+                Jangan Lakukan
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmTier2('approve')}
+                className="flex-1 cursor-pointer rounded-lg bg-[#0D3B66] py-2 text-xs font-semibold text-white"
+              >
+                Ya, Setujui
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div ref={listEndRef} />
+      </div>
+
+      {/* Sticky Bottom Multimodal Composer */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void runCopilotRequest(input);
+        }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (e.dataTransfer.files.length > 0) stageFiles(e.dataTransfer.files);
+        }}
+        className="border-t border-[#E2D9C8] bg-[#FAF8F5] p-3"
+      >
+        {attachError && (
+          <div className="mb-2 rounded-xl border border-[#D65A71]/40 bg-[#FDECEE] px-3 py-2 text-xs font-medium text-[#A61D2F]">
+            {attachError}
+          </div>
+        )}
+
+        {stagedAttachments.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {stagedAttachments.map((att) => (
+              <div
+                key={att.id}
+                className="flex max-w-full items-center gap-1.5 rounded-xl border border-[#C4B7A0] bg-white px-2 py-1 text-xs text-[#0D3B66]"
+              >
+                {att.kind === 'image' && att.previewUrl ? (
+                  <img src={att.previewUrl} alt={att.filename} className="h-6 w-6 shrink-0 rounded object-cover" />
+                ) : att.kind === 'video' ? (
+                  <Video className="h-3.5 w-3.5 shrink-0 text-[#D65A71]" />
+                ) : att.kind === 'audio' ? (
+                  <FileAudio className="h-3.5 w-3.5 shrink-0 text-[#5F8F72]" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-[#C79A3A]" />
+                )}
+                <span className="max-w-[140px] truncate font-medium">{att.filename}</span>
+                <span className="shrink-0 text-[10px] text-[#6E7A8A]">{formatFileSize(att.sizeBytes)}</span>
+                <button
+                  type="button"
+                  onClick={() => removeStagedAttachment(att.id)}
+                  aria-label={`Hapus lampiran ${att.filename}`}
+                  className="shrink-0 cursor-pointer rounded p-0.5 text-[#A61D2F] hover:bg-[#FDECEE]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <input
+          id="ai-attach-image"
+          name="aiAttachImage"
+          ref={imageInputRef}
+          type="file"
+          accept=".png,.jpg,.jpeg,.webp,.gif"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) stageFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <input
+          id="ai-attach-video"
+          name="aiAttachVideo"
+          ref={videoInputRef}
+          type="file"
+          accept=".mp4,.webm,.mov"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) stageFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <input
+          id="ai-attach-audio"
+          name="aiAttachAudio"
+          ref={audioInputRef}
+          type="file"
+          accept=".mp3,.wav,.m4a,.ogg,.webm"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) stageFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <input
+          id="ai-attach-doc"
+          name="aiAttachDoc"
+          ref={docInputRef}
+          type="file"
+          accept=".pdf,.docx,.pptx,.xlsx,.csv,.txt"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) stageFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+
+        <div className="rounded-2xl border border-[#C4B7A0] bg-white p-2.5 focus-within:border-[#0D3B66]">
+          <textarea
+            id="ai-copilot-prompt"
+            name="prompt"
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onPaste={(e) => {
+              const items = e.clipboardData?.files;
+              if (items && items.length > 0) stageFiles(items);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void runCopilotRequest(input);
+              }
+            }}
+            placeholder="Tulis permintaan atau tempel foto, video, suara, maupun file..."
+            className="w-full min-w-0 resize-none bg-transparent px-1.5 py-1 text-sm text-[#1E293B] focus:outline-none"
+          />
+
+          <div className="mt-2 grid grid-cols-5 gap-1 border-t border-[#F2EDE4] pt-2">
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              title="Lampirkan foto atau gambar"
+              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+            >
+              <Image className="h-3 w-3 shrink-0 text-[#C79A3A]" />
+              <span>Foto</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => videoInputRef.current?.click()}
+              title="Lampirkan video"
+              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+            >
+              <Video className="h-3 w-3 shrink-0 text-[#D65A71]" />
+              <span>Video</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => audioInputRef.current?.click()}
+              title="Lampirkan rekaman suara"
+              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+            >
+              <FileAudio className="h-3 w-3 shrink-0 text-[#5F8F72]" />
+              <span>Suara</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => docInputRef.current?.click()}
+              title="Lampirkan file PDF atau Word"
+              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+            >
+              <Paperclip className="h-3 w-3 shrink-0 text-[#0D3B66]" />
+              <span>File</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleRecording()}
+              title={recordingAudio ? 'Hentikan rekaman suara' : 'Rekam suara langsung'}
+              className={`flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[11px] font-semibold ${
+                recordingAudio
+                  ? 'bg-[#D65A71] text-white'
+                  : 'bg-[#FAF8F5] text-[#0D3B66] hover:bg-[#F2EDE4]'
+              }`}
+            >
+              {recordingAudio ? <Square className="h-3 w-3 shrink-0" /> : <Mic className="h-3 w-3 shrink-0 text-[#D65A71]" />}
+              <span>{recordingAudio ? 'Stop' : 'Rekam'}</span>
+            </button>
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#6E7A8A]">Enter untuk kirim</span>
+            <button
+              type="submit"
+              disabled={sending || (!input.trim() && stagedAttachments.length === 0)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0D3B66] px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Kirim</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </aside>
+  );
+}

@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+:root {
+  --brand-navy: #0D3B66;
+  --brand-navy-hover: #092B4C;
+  --brand-rose: #D65A71;
+  --brand-rose-text: #A6344B;
+  --brand-sage: #5F8F72;
+  --brand-sage-text: #3B664C;
+  --brand-gold: #C79A3A;
+  --brand-gold-text: #7A5A12;
+  --brand-cream: #F6E8D2;
+
+  --bg-canvas: #FAF8F5;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F2EDE4;
+  --border-subtle: #E2D9C8;
+  --ink-primary: #1A2433;
+  --ink-secondary: #4B586B;
+  --ink-muted: #6E7A8A;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    scroll-behavior: auto;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Lora', Georgia, serif;
+  }
+
+  .font-mono-code {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes editorialFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes editorialRuleDraw {
+  from {
+    opacity: 0.35;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.hero-in {
+  animation: editorialFadeUp 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+.hero-rule-in {
+  transform-origin: left center;
+  animation: editorialRuleDraw 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+html.reveal-ready [data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition:
+    opacity 640ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+html.reveal-ready [data-reveal='fade'] {
+  transform: translate3d(0, 12px, 0);
+}
+
+html.reveal-ready [data-reveal='line'] {
+  opacity: 0.2;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+html.reveal-ready [data-reveal][data-revealed='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scaleX(1);
+  will-change: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.reveal-ready [data-reveal],
+  .hero-in,
+  .hero-rule-in {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

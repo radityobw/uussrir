@@ -1,0 +1,31 @@
+{
+  "name": "uussrir-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "typecheck": "node scripts/run-qa-build.mjs typecheck",
+    "build": "node scripts/run-qa-build.mjs build",
+    "test": "node node_modules/vitest/vitest.mjs run --root apps/api-worker --config vitest.config.ts",
+    "qa": "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/uussrir-phase-gate-qa/scripts/verify_phase.ps1",
+    "lint:slop": "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/anti-ai-slop-editorial/scripts/check_ai_slop.ps1",
+    "security:scan": "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/uussrir-phase-gate-qa/scripts/run_security_scan.ps1",
+    "dev:portfolio": "pnpm --filter @uussrir/portfolio dev",
+    "dev:web": "pnpm --filter @uussrir/web dev",
+    "dev:api": "pnpm --filter @uussrir/api-worker dev",
+    "dev:api:demo": "tsx apps/api-worker/src/demo-server.ts",
+    "keys:reencrypt": "pnpm --filter @uussrir/api-worker keys:reencrypt",
+    "db:generate": "pnpm --filter @uussrir/db generate",
+    "db:push": "pnpm --filter @uussrir/db push",
+    "db:migrate": "pnpm --filter @uussrir/db migrate",
+    "db:seed": "pnpm --filter @uussrir/db seed",
+    "docker:up": "docker compose -f infra/docker/docker-compose.yml up -d",
+    "docker:down": "docker compose -f infra/docker/docker-compose.yml down"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.3",
+    "turbo": "^2.4.4",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

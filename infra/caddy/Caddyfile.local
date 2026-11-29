@@ -1,0 +1,41 @@
+:80 {
+    header X-Content-Type-Options "nosniff"
+    header Referrer-Policy "strict-origin-when-cross-origin"
+    header Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+
+    handle /api/* {
+        reverse_proxy api-worker:8080
+    }
+    handle /s/* {
+        header X-Robots-Tag "noindex, nofollow"
+        root * /srv/web-dist
+        try_files {path} /index.html
+        file_server
+    }
+    handle /join* {
+        header X-Robots-Tag "noindex, nofollow"
+        root * /srv/web-dist
+        try_files {path} /index.html
+        file_server
+    }
+    handle {
+        header X-Frame-Options "DENY"
+        header X-Robots-Tag "noindex, nofollow"
+        root * /srv/web-dist
+        try_files {path} /index.html
+        file_server
+    }
+}
+
+:4321 {
+    header X-Content-Type-Options "nosniff"
+    header Referrer-Policy "strict-origin-when-cross-origin"
+
+    redir /join* http://localhost{uri} 302
+    redir /login http://localhost/login 302
+    redir /s/* http://localhost{uri} 302
+
+    root * /srv/portfolio-dist
+    try_files {path} /index.html
+    file_server
+}

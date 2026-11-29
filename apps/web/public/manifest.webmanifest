@@ -1,0 +1,19 @@
+{
+  "name": "Meja Kerja Ibu Uus - SMP Negeri 4 Kota Serang",
+  "short_name": "Meja Kerja Uus",
+  "description": "Ruang mengajar digital Bahasa Inggris untuk Ibu Uus Sri Rahayuningsih, S.Pd. dengan dukungan draf offline terenkripsi.",
+  "start_url": "/teacher/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#0D3B66",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/assets/uussrir-logo-blender.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "name": "www",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-11-29",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./.cf-assets",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/join", "/join/*", "/login", "/login/*", "/s/*"]
+  },
+  "vars": {
+    "APP_BASE_URL": "https://app.uussrir.my.id"
+  },
+  "env": {
+    "staging": {
+      "name": "stg",
+      "workers_dev": true,
+      "observability": {
+        "enabled": true,
+        "traces": {
+          "enabled": true
+        }
+      },
+      "assets": {
+        "directory": "./.cf-assets",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/join", "/join/*", "/login", "/login/*", "/s/*"]
+      },
+      "vars": {
+        "APP_BASE_URL": "https://stg-app.uussrir.my.id"
+      }
+    }
+  }
+}
