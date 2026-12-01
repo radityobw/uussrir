@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { BorderGlow, RotatingText, SplitText } from './components/MotionMicro';
+import { BorderGlow, FadeContent, RotatingText } from './components/MotionMicro';
+import { WarmTooltip } from './components/WorkspaceMicro';
 import {
   Bell,
   BookOpen,
@@ -372,7 +373,7 @@ function StudentDashboardOverview({
     <div className="space-y-4">
       <div className="rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <SplitText
+          <FadeContent
             as="h2"
             text={`Selamat belajar, ${displayName}`}
             className="block font-display text-lg font-bold text-[#0D3B66]"
@@ -913,7 +914,7 @@ export default function App() {
           <div className="flex items-center gap-3">
             <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
             <div>
-              <SplitText as="h1" text="Gabung Kelas Live" className="block font-display text-xl font-bold text-[#0D3B66]" />
+              <FadeContent as="h1" text="Gabung Kelas Live" className="block font-display text-xl font-bold text-[#0D3B66]" />
               <p className="text-xs text-[#4B586B]">SMP Negeri 4 Kota Serang</p>
             </div>
           </div>
@@ -1123,53 +1124,56 @@ export default function App() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E2D9C8] bg-[#FFFFFF] px-4 py-3 sm:px-5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen((v) => !v)}
-                aria-label="Buka atau tutup menu kiri"
-                className="hidden shrink-0 cursor-pointer rounded-lg p-1.5 text-[#0D3B66] hover:bg-[#F2EDE4] md:inline-flex"
-              >
-                {sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
-              </button>
+              <WarmTooltip content={sidebarOpen ? 'Sembunyikan menu samping' : 'Tampilkan menu samping'}>
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen((v) => !v)}
+                  aria-label="Buka atau tutup menu kiri"
+                  className="hidden shrink-0 cursor-pointer rounded-lg p-1.5 text-[#0D3B66] hover:bg-[#F2EDE4] md:inline-flex"
+                >
+                  {sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+                </button>
+              </WarmTooltip>
               <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-7 w-7 shrink-0 md:hidden" />
-              <SplitText
+              <FadeContent
                 key={activeTitle}
                 as="span"
                 text={activeTitle}
-                splitType="chars"
-                delayMs={16}
-                maxStaggerMs={260}
                 className="truncate font-display text-base font-bold text-[#0D3B66]"
               />
             </div>
 
             <div className="flex shrink-0 items-center gap-2.5">
-              <button
-                type="button"
-                title="Cari menu cepat (Pintasan: Ctrl+K)"
-                onClick={() => {
-                  setCmdQuery('');
-                  setCmdOpen(true);
-                }}
-                className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] px-3.5 py-2 text-sm font-medium text-[#4B586B] hover:border-[#C4B7A0] hover:text-[#0D3B66]"
-              >
-                <Search className="h-4 w-4 shrink-0" />
-                <span className="hidden sm:inline">Cari Menu</span>
-              </button>
+              <WarmTooltip content="Cari menu atau halaman kerja" shortcut="Ctrl+K">
+                <button
+                  type="button"
+                  title="Cari menu cepat (Pintasan: Ctrl+K)"
+                  onClick={() => {
+                    setCmdQuery('');
+                    setCmdOpen(true);
+                  }}
+                  className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] px-3.5 py-2 text-sm font-medium text-[#4B586B] hover:border-[#C4B7A0] hover:text-[#0D3B66]"
+                >
+                  <Search className="h-4 w-4 shrink-0" />
+                  <span className="hidden sm:inline">Cari Menu</span>
+                </button>
+              </WarmTooltip>
 
-              <button
-                type="button"
-                title="Buka atau tutup Asisten Mengajar (Pintasan: Ctrl+L)"
-                onClick={() => setCopilotOpen((v) => !v)}
-                className={`flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors ${
-                  copilotOpen
-                    ? 'bg-[#0D3B66] text-white'
-                    : 'border border-[#C79A3A] bg-[#FEF6E2] text-[#7A5A12] hover:bg-[#F6E8D2]'
-                }`}
-              >
-                <Sparkles className="h-4 w-4 shrink-0 text-[#C79A3A]" />
-                <span>Asisten AI</span>
-              </button>
+              <WarmTooltip content="Buka panel Asisten Mengajar" shortcut="Ctrl+L">
+                <button
+                  type="button"
+                  title="Buka atau tutup Asisten Mengajar (Pintasan: Ctrl+L)"
+                  onClick={() => setCopilotOpen((v) => !v)}
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors ${
+                    copilotOpen
+                      ? 'bg-[#0D3B66] text-white'
+                      : 'border border-[#C79A3A] bg-[#FEF6E2] text-[#7A5A12] hover:bg-[#F6E8D2]'
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4 shrink-0 text-[#C79A3A]" />
+                  <span>Asisten AI</span>
+                </button>
+              </WarmTooltip>
             </div>
           </header>
 
@@ -1409,7 +1413,7 @@ export default function App() {
               <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-9 w-9 shrink-0" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <SplitText
+                  <FadeContent
                     key={studentIdentity?.fullName ?? 'student'}
                     as="h1"
                     text={studentIdentity ? `Portal Siswa - ${studentIdentity.fullName}` : 'Portal Siswa'}
@@ -1538,7 +1542,7 @@ export default function App() {
           <div className="flex items-center gap-3">
             <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
             <div className="min-w-0">
-              <SplitText as="h1" text="Ruang Belajar Ibu Uus" className="block font-display text-xl font-bold text-[#0D3B66]" />
+              <FadeContent as="h1" text="Ruang Belajar Ibu Uus" className="block font-display text-xl font-bold text-[#0D3B66]" />
               <p className="text-xs text-[#4B586B]">
                 Masuk untuk Guru atau Siswa ({' '}
                 <RotatingText

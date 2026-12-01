@@ -39,7 +39,8 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
+import { HoldButton, ScrubField } from './WorkspaceMicro';
 import { generateQrMatrix } from '../lib/qr-svg';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
@@ -1210,7 +1211,7 @@ export function AssessmentLiveView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <SplitText
+          <FadeContent
             as="h1"
             text="Kuis & Ujian Kelas Live"
             className="block font-display text-2xl font-bold text-[#0D3B66]"
@@ -1369,14 +1370,17 @@ export function AssessmentLiveView() {
                   <label className="mb-1.5 block text-xs font-semibold text-[#0D3B66]" htmlFor="ass-duration">
                     Durasi (Menit)
                   </label>
-                  <input
+                  <ScrubField
                     id="ass-duration"
-                    type="number"
                     min={1}
                     max={240}
+                    step={1}
+                    scrubStep={5}
+                    unit="mnt"
                     value={durationMinutes}
-                    onChange={(e) => setDurationMinutes(Number(e.target.value) || 30)}
-                    className="font-mono-code w-full rounded-xl border border-[#C4B7A0] px-3 py-2.5 text-sm"
+                    onChange={(nextMin) => setDurationMinutes(Math.max(1, Math.min(240, nextMin)))}
+                    ariaLabel="Durasi kuis dalam menit"
+                    className="py-1"
                   />
                 </div>
                 <div className="min-w-0">
@@ -2220,13 +2224,13 @@ export function AssessmentLiveView() {
                 {activeSession?.isLocked ? <Unlock className="mr-1 inline h-3.5 w-3.5" /> : <Lock className="mr-1 inline h-3.5 w-3.5" />}
                 {activeSession?.isLocked ? 'Buka Ruang' : 'Kunci Ruang'}
               </button>
-              <button
-                type="button"
-                onClick={() => handleControl('end')}
-                className="cursor-pointer rounded-xl bg-[#D65A71] px-3 py-2 text-xs font-semibold text-white"
-              >
-                Akhiri Sesi
-              </button>
+              <HoldButton
+                label="Tahan: Akhiri Sesi"
+                holdingLabel="Terus tahan untuk mengakhiri..."
+                doneLabel="Sesi Diakhiri"
+                tone="danger"
+                onComplete={() => handleControl('end')}
+              />
             </div>
           </div>
 

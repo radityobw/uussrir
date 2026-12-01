@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
+  ClipboardCheck,
+  FileText,
+  GraduationCap,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -12,8 +17,9 @@ import {
   type DashboardSummaryDto,
 } from '../lib/api';
 import { CalendarMonthWidget } from './CalendarMonthWidget';
-import { BorderGlow, CountUpMetric, ShinyText, SplitText, SpotlightCard } from './MotionMicro';
+import { BorderGlow, CountUpMetric, FadeContent, ShinyText, SpotlightCard } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
+import { BranchedMenu, WarmTooltip } from './WorkspaceMicro';
 
 type TeacherRouteTarget =
   | '/teacher/materials'
@@ -167,7 +173,7 @@ export function TeacherDashboardView({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <SplitText
+              <FadeContent
                 as="h1"
                 text="Selamat mengajar, Ibu Uus"
                 className="block font-display text-2xl font-bold text-[#0D3B66]"
@@ -184,22 +190,62 @@ export function TeacherDashboardView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={refreshing}
-              onClick={() => void loadSummary()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-semibold text-[#4B586B] hover:border-[#C4B7A0] hover:text-[#0D3B66] disabled:opacity-55"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>
-                Perbarui (
-                {new Date(summary.generatedAt).toLocaleTimeString('id-ID', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-                )
-              </span>
-            </button>
+            <BranchedMenu
+              label="Buat Cepat"
+              icon={<Plus className="h-3.5 w-3.5 shrink-0" />}
+              items={[
+                {
+                  id: 'quick-rpm',
+                  label: 'Rencana Ajar Baru',
+                  hint: 'Buka kalender, CP/TP, dan RPM siap cetak',
+                  icon: <BookOpen className="h-4 w-4" />,
+                  tone: 'gold',
+                  onSelect: () => onNavigate('/teacher/rpm'),
+                },
+                {
+                  id: 'quick-word',
+                  label: 'Naskah Word Baru',
+                  hint: 'Tulis surat wali murid atau handout F4/A4',
+                  icon: <FileText className="h-4 w-4" />,
+                  tone: 'navy',
+                  onSelect: () => onNavigate('/teacher/word'),
+                },
+                {
+                  id: 'quick-quiz',
+                  label: 'Paket Kuis Baru',
+                  hint: 'Susun soal latihan atau sesi live kelas',
+                  icon: <ClipboardCheck className="h-4 w-4" />,
+                  tone: 'rose',
+                  onSelect: () => onNavigate('/teacher/assessments'),
+                },
+                {
+                  id: 'quick-grade',
+                  label: 'Rekap Nilai Cepat',
+                  hint: 'Periksa nilai tugas, esai, dan ekspor Excel',
+                  icon: <GraduationCap className="h-4 w-4" />,
+                  tone: 'sage',
+                  onSelect: () => onNavigate('/teacher/grades'),
+                },
+              ]}
+            />
+            <WarmTooltip content="Segarkan angka ringkasan dan jadwal hari ini">
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void loadSummary()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-semibold text-[#4B586B] hover:border-[#C4B7A0] hover:text-[#0D3B66] disabled:opacity-55"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>
+                  Perbarui (
+                  {new Date(summary.generatedAt).toLocaleTimeString('id-ID', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                  )
+                </span>
+              </button>
+            </WarmTooltip>
           </div>
         </div>
       </section>
@@ -312,7 +358,7 @@ export function TeacherDashboardView({
       {/* Calm 2-Column Lower Area */}
       <div className="grid gap-6 @4xl:grid-cols-12">
         <section className="min-w-0 rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6 @4xl:col-span-8">
-          <SplitText
+          <FadeContent
             as="h2"
             text="Alur Mengajar Hari Ini"
             className="block font-display text-lg font-bold text-[#0D3B66]"
@@ -431,7 +477,7 @@ export function TeacherDashboardView({
             }}
           />
           <div className="rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-5">
-            <SplitText
+            <FadeContent
               as="h2"
               text="Ringkasan Ruang Kerja"
               className="block font-display text-base font-bold text-[#0D3B66]"

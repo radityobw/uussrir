@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useState,
   type AnchorHTMLAttributes,
@@ -97,41 +98,100 @@ export function SplitText({
           const delay = runningIdx * stepMs;
           runningIdx += 1;
           return (
-            <span key={`${wIdx}-${word}`} className="split-word-group">
-              <span className="split-mask">
-                <span
-                  className={`split-unit${visible ? ' is-visible' : ''}`}
-                  style={{ '--split-delay': `${delay}ms` } as CSSProperties}
-                >
-                  {word}
+            <Fragment key={`${wIdx}-${word}`}>
+              <span className="split-word-group">
+                <span className="split-mask">
+                  <span
+                    className={`split-unit${visible ? ' is-visible' : ''}`}
+                    style={{ '--split-delay': `${delay}ms` } as CSSProperties}
+                  >
+                    {word}
+                  </span>
                 </span>
               </span>
               {wIdx < words.length - 1 ? ' ' : ''}
-            </span>
+            </Fragment>
           );
         }
 
         const chars = Array.from(word);
         return (
-          <span key={`${wIdx}-${word}`} className="split-word-group">
-            {chars.map((ch, cIdx) => {
-              const delay = runningIdx * stepMs;
-              runningIdx += 1;
-              return (
-                <span key={`${wIdx}-${cIdx}`} className="split-mask">
-                  <span
-                    className={`split-unit${visible ? ' is-visible' : ''}`}
-                    style={{ '--split-delay': `${delay}ms` } as CSSProperties}
-                  >
-                    {ch}
+          <Fragment key={`${wIdx}-${word}`}>
+            <span className="split-word-group">
+              {chars.map((ch, cIdx) => {
+                const delay = runningIdx * stepMs;
+                runningIdx += 1;
+                return (
+                  <span key={`${wIdx}-${cIdx}`} className="split-mask">
+                    <span
+                      className={`split-unit${visible ? ' is-visible' : ''}`}
+                      style={{ '--split-delay': `${delay}ms` } as CSSProperties}
+                    >
+                      {ch}
+                    </span>
                   </span>
-                </span>
-              );
-            })}
+                );
+              })}
+            </span>
             {wIdx < words.length - 1 ? ' ' : ''}
-          </span>
+          </Fragment>
         );
       })}
+    </Tag>
+  );
+}
+
+export function FadeContent({
+  children,
+  text,
+  as = 'div',
+  blur = true,
+  durationMs = 520,
+  delayMs = 0,
+  initialOpacity = 0,
+  className = '',
+  id,
+}: {
+  children?: ReactNode;
+  text?: string;
+  as?: 'div' | 'h1' | 'h2' | 'h3' | 'span' | 'p';
+  blur?: boolean;
+  durationMs?: number;
+  delayMs?: number;
+  initialOpacity?: number;
+  className?: string;
+  id?: string;
+}) {
+  const [visible, setVisible] = useState(() => prefersReducedMotion());
+
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      setVisible(true);
+      return;
+    }
+    setVisible(false);
+    const rafId = requestAnimationFrame(() => {
+      setVisible(true);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [text]);
+
+  const Tag = as;
+
+  return (
+    <Tag
+      id={id}
+      className={`fade-content${visible ? ' is-visible' : ''} ${className}`}
+      style={
+        {
+          '--fade-duration': `${durationMs}ms`,
+          '--fade-delay': `${delayMs}ms`,
+          '--fade-initial-opacity': String(initialOpacity),
+          '--fade-blur': blur ? '6px' : '0px',
+        } as CSSProperties
+      }
+    >
+      {children ?? text}
     </Tag>
   );
 }

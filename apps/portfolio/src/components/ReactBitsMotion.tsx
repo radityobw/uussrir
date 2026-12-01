@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
@@ -156,41 +157,136 @@ export function SplitText({
           const delay = runningIdx * stepMs;
           runningIdx += 1;
           return (
-            <span key={`${wIdx}-${word}`} className="split-word-group">
-              <span className="split-mask">
-                <span
-                  className={`split-unit${visible ? ' is-visible' : ''}`}
-                  style={{ '--split-delay': `${delay}ms` } as CSSProperties}
-                >
-                  {word}
+            <Fragment key={`${wIdx}-${word}`}>
+              <span className="split-word-group">
+                <span className="split-mask">
+                  <span
+                    className={`split-unit${visible ? ' is-visible' : ''}`}
+                    style={{ '--split-delay': `${delay}ms` } as CSSProperties}
+                  >
+                    {word}
+                  </span>
                 </span>
               </span>
               {wIdx < words.length - 1 ? ' ' : ''}
-            </span>
+            </Fragment>
           );
         }
 
         const chars = Array.from(word);
         return (
-          <span key={`${wIdx}-${word}`} className="split-word-group">
-            {chars.map((ch, cIdx) => {
-              const delay = runningIdx * stepMs;
-              runningIdx += 1;
-              return (
-                <span key={`${wIdx}-${cIdx}`} className="split-mask">
-                  <span
-                    className={`split-unit${visible ? ' is-visible' : ''}`}
-                    style={{ '--split-delay': `${delay}ms` } as CSSProperties}
-                  >
-                    {ch}
+          <Fragment key={`${wIdx}-${word}`}>
+            <span className="split-word-group">
+              {chars.map((ch, cIdx) => {
+                const delay = runningIdx * stepMs;
+                runningIdx += 1;
+                return (
+                  <span key={`${wIdx}-${cIdx}`} className="split-mask">
+                    <span
+                      className={`split-unit${visible ? ' is-visible' : ''}`}
+                      style={{ '--split-delay': `${delay}ms` } as CSSProperties}
+                    >
+                      {ch}
+                    </span>
                   </span>
-                </span>
-              );
-            })}
+                );
+              })}
+            </span>
             {wIdx < words.length - 1 ? ' ' : ''}
-          </span>
+          </Fragment>
         );
       })}
+    </Tag>
+  );
+}
+
+export function FadeContent({
+  children,
+  text,
+  as = 'div',
+  blur = true,
+  durationMs = 620,
+  delayMs = 0,
+  initialOpacity = 0,
+  immediate = false,
+  className = '',
+  id,
+}: {
+  children?: ReactNode;
+  text?: string;
+  as?: 'div' | 'h1' | 'h2' | 'h3' | 'span' | 'p';
+  blur?: boolean;
+  durationMs?: number;
+  delayMs?: number;
+  initialOpacity?: number;
+  immediate?: boolean;
+  className?: string;
+  id?: string;
+}) {
+  const hostRef = useRef<HTMLElement>(null);
+  const [visible, setVisible] = useState(() => prefersReducedMotion());
+
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      setVisible(true);
+      return;
+    }
+
+    if (immediate) {
+      setVisible(false);
+      const rafId = requestAnimationFrame(() => {
+        setVisible(true);
+      });
+      return () => cancelAnimationFrame(rafId);
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+
+    const el = hostRef.current;
+    if (!el) return;
+    if (el.getBoundingClientRect().top < window.innerHeight * 0.94) {
+      const rafId = requestAnimationFrame(() => {
+        setVisible(true);
+      });
+      return () => cancelAnimationFrame(rafId);
+    }
+
+    setVisible(false);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setVisible(true);
+            observer.disconnect();
+          }
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -4% 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [immediate, text]);
+
+  const Tag = as;
+
+  return (
+    <Tag
+      ref={hostRef as never}
+      id={id}
+      className={`fade-content${visible ? ' is-visible' : ''} ${className}`}
+      style={
+        {
+          '--fade-duration': `${durationMs}ms`,
+          '--fade-delay': `${delayMs}ms`,
+          '--fade-initial-opacity': String(initialOpacity),
+          '--fade-blur': blur ? '7px' : '0px',
+        } as CSSProperties
+      }
+    >
+      {children ?? text}
     </Tag>
   );
 }
@@ -535,24 +631,26 @@ export function VariableProximity({
       {words.map((word, wIdx) => {
         const chars = Array.from(word);
         return (
-          <span key={`${wIdx}-${word}`} className="split-word-group">
-            {chars.map((ch, cIdx) => {
-              const idx = charCounter;
-              charCounter += 1;
-              return (
-                <span
-                  key={`${wIdx}-${cIdx}`}
-                  ref={(node) => {
-                    charRefs.current[idx] = node;
-                  }}
-                  style={{ fontVariationSettings: `'wght' ${fromWeight}` }}
-                >
-                  {ch}
-                </span>
-              );
-            })}
+          <Fragment key={`${wIdx}-${word}`}>
+            <span className="split-word-group">
+              {chars.map((ch, cIdx) => {
+                const idx = charCounter;
+                charCounter += 1;
+                return (
+                  <span
+                    key={`${wIdx}-${cIdx}`}
+                    ref={(node) => {
+                      charRefs.current[idx] = node;
+                    }}
+                    style={{ fontVariationSettings: `'wght' ${fromWeight}` }}
+                  >
+                    {ch}
+                  </span>
+                );
+              })}
+            </span>
             {wIdx < words.length - 1 ? ' ' : ''}
-          </span>
+          </Fragment>
         );
       })}
     </Tag>

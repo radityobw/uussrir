@@ -81,8 +81,9 @@ describe('Phase 58 Gate: UI Redundancy Removal, Smooth Section Snap & ReactBits 
     expect(portApp).toContain('useSmoothSectionSnap(');
     expect(portApp).toContain('glideToElement(');
     expect(portApp).toContain('snap-section');
-    expect(portApp).toContain('SplitText');
+    expect(portApp).toContain('FadeContent');
     expect(rbMotion).toContain('export function SplitText');
+    expect(rbMotion).toContain('export function FadeContent');
     expect(portApp).toContain('SpotlightCard');
     expect(portApp).toContain('Magnet');
     expect(portApp).toContain('CountUp');

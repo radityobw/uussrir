@@ -28,6 +28,7 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     for (const symbol of [
       'export function BlurText',
       'export function SplitText',
+      'export function FadeContent',
       'export function RotatingText',
       'export function CountUp',
       'export function VariableProximity',
@@ -56,7 +57,7 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     expect(portApp).toContain('<BorderGlow');
     expect(portApp).toContain('<SpotlightCard');
     expect(portApp).toContain('<CountUp');
-    expect(portApp).toContain('<SplitText');
+    expect(portApp).toContain('<FadeContent');
     expect(portContent).toContain('rotatingPillars');
 
     expect(portCss).toContain('.shiny-text');
@@ -87,6 +88,7 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     for (const symbol of [
       'export function CountUpMetric',
       'export function SplitText',
+      'export function FadeContent',
       'export function RotatingText',
       'export function ShinyText',
       'export function SpotlightCard',

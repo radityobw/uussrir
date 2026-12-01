@@ -15,11 +15,11 @@ import { useSmoothSectionSnap } from './hooks/useSmoothSectionSnap';
 import {
   BorderGlow,
   CountUp,
+  FadeContent,
   Magnet,
   RotatingText,
   ScrollReveal,
   ShinyText,
-  SplitText,
   SpotlightCard,
   VariableProximity,
 } from './components/ReactBitsMotion';
@@ -328,7 +328,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10 text-[#1A2433]">
         <div className="w-full max-w-md border border-[#E2D9C8] bg-[#FFFFFF] p-7 text-center">
           <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="mx-auto h-11 w-11 object-contain" />
-          <SplitText
+          <FadeContent
             as="h1"
             immediate
             text="Mengalihkan ke Ruang Belajar Ibu Uus..."
@@ -366,7 +366,7 @@ export default function App() {
             <div className="flex items-center gap-3">
               <ShieldCheck className="h-6 w-6 shrink-0 text-[#5F8F72]" />
               <div>
-                <SplitText
+                <FadeContent
                   as="h1"
                   immediate
                   text={t.privacyModal.title}
@@ -646,7 +646,7 @@ export default function App() {
                   />
                 </div>
 
-                <SplitText
+                <FadeContent
                   as="h1"
                   immediate
                   text={t.hero.name}
@@ -724,7 +724,7 @@ export default function App() {
                     />
                   </div>
 
-                  <SplitText
+                  <FadeContent
                     as="h2"
                     text={ch.title}
                     className="font-display mt-4 block text-2xl font-bold leading-snug text-[#0D3B66] sm:text-4xl"
@@ -764,7 +764,7 @@ export default function App() {
                   <p className="font-mono-code text-xs font-bold tracking-[0.14em] uppercase">
                     <ShinyText text={t.finalCta.eyebrow} />
                   </p>
-                  <SplitText
+                  <FadeContent
                     as="h2"
                     text={t.finalCta.heading}
                     className="font-display mt-2 block text-2xl font-bold text-[#0D3B66] sm:text-3xl"
@@ -806,7 +806,7 @@ export default function App() {
               <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
                 <ShinyText text={t.profileSection.eyebrow} />
               </p>
-              <SplitText
+              <FadeContent
                 as="h2"
                 text={t.profileSection.heading}
                 className="font-display mt-2 block text-3xl font-bold leading-snug text-[#0D3B66]"
@@ -861,7 +861,7 @@ export default function App() {
             <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
               <ShinyText text={t.materialsSection.eyebrow} />
             </p>
-            <SplitText
+            <FadeContent
               as="h2"
               text={t.materialsSection.heading}
               className="font-display mt-2 block text-3xl font-bold text-[#0D3B66]"
@@ -910,7 +910,7 @@ export default function App() {
               <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
                 <ShinyText text={t.workspaceSection.eyebrow} />
               </p>
-              <SplitText
+              <FadeContent
                 as="h2"
                 text={t.workspaceSection.heading}
                 className="font-display mt-2 block text-3xl font-bold text-[#0D3B66]"
@@ -1007,7 +1007,7 @@ export default function App() {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <SplitText
+                <FadeContent
                   as="h2"
                   immediate
                   id="privacy-modal-title"
@@ -1077,7 +1077,7 @@ export default function App() {
                       : activePublicMaterial.format}
                   </span>
                 </div>
-                <SplitText
+                <FadeContent
                   as="h2"
                   immediate
                   id="public-material-modal-title"

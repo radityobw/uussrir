@@ -69,6 +69,23 @@ h1, h2, h3, .font-display {
   transform: translate3d(0, 0, 0);
 }
 
+.fade-content {
+  opacity: var(--fade-initial-opacity, 0);
+  filter: blur(var(--fade-blur, 6px));
+  transform: translate3d(0, 6px, 0);
+  transition:
+    opacity var(--fade-duration, 520ms) cubic-bezier(0.22, 1, 0.36, 1),
+    filter var(--fade-duration, 520ms) cubic-bezier(0.22, 1, 0.36, 1),
+    transform var(--fade-duration, 520ms) cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--fade-delay, 0ms);
+}
+
+.fade-content.is-visible {
+  opacity: 1;
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0);
+}
+
 @keyframes workspaceShinySweep {
   0% {
     background-position: 120% center;
@@ -163,14 +180,216 @@ h1, h2, h3, .font-display {
   opacity: 1;
 }
 
+/* AI Chatbot ReactBits Micro Section */
+@keyframes aiStatusSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ai-status-line-item {
+  display: inline-block;
+  animation: aiStatusSlideIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes aiThoughtSweep {
+  0% {
+    background-position: 120% center;
+  }
+  100% {
+    background-position: -80% center;
+  }
+}
+
+.ai-thought-shimmer {
+  color: #7A5A12;
+  background-image: linear-gradient(
+    115deg,
+    #7A5A12 0%,
+    #7A5A12 38%,
+    #C79A3A 50%,
+    #0D3B66 58%,
+    #7A5A12 72%,
+    #7A5A12 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: aiThoughtSweep 2.4s linear infinite;
+}
+
+@keyframes aiCallFillWipe {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+.ai-call-chip-fill {
+  background: linear-gradient(90deg, transparent 0%, rgba(199, 154, 58, 0.24) 50%, transparent 100%);
+  animation: aiCallFillWipe 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes aiCallChipShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20%, 60% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  40%, 80% {
+    transform: translate3d(4px, 0, 0);
+  }
+}
+
+.ai-call-chip-shake {
+  animation: aiCallChipShake 360ms ease both;
+}
+
+@keyframes aiRefineSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(140%);
+  }
+}
+
+.ai-refine-sweep {
+  background: linear-gradient(105deg, transparent 0%, rgba(246, 232, 210, 0.6) 50%, transparent 100%);
+  animation: aiRefineSweep 1.6s linear infinite;
+}
+
+@keyframes aiVoiceBarBounce {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.ai-voice-eq-bar {
+  transform-origin: center bottom;
+  animation: aiVoiceBarBounce 780ms ease-in-out infinite;
+}
+
+.ai-prompt-bar {
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+/* Workspace ReactBits Micro Interactions */
+@keyframes wsBranchReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ws-branch-panel {
+  animation: wsBranchReveal 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ws-branch-node {
+  animation: wsBranchReveal 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--branch-idx, 0) * 32ms);
+}
+
+.ws-warm-tooltip {
+  opacity: 0;
+  transform: translate3d(-50%, 4px, 0) scale(0.97);
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ws-tooltip-host:hover .ws-warm-tooltip,
+.ws-tooltip-host:focus-within .ws-warm-tooltip {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+.ws-hold-fill {
+  transition: width 40ms linear;
+}
+
+.ws-peek-item {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.ws-slide-track {
+  touch-action: pan-y;
+}
+
+.ws-slide-thumb {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ws-scrub-field {
+  transition:
+    border-color 150ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes wsScrubBounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  40% {
+    transform: translate3d(var(--bounce-dir, 3px), 0, 0);
+  }
+}
+
+.ws-scrub-bounce {
+  animation: wsScrubBounce 220ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .workspace-enter,
   .split-unit,
-  .rotating-text-item {
+  .fade-content,
+  .rotating-text-item,
+  .ai-status-line-item,
+  .ai-call-chip-shake,
+  .ws-branch-panel,
+  .ws-branch-node,
+  .ws-scrub-bounce {
     opacity: 1 !important;
+    filter: none !important;
     transform: none !important;
     animation: none !important;
     transition: none !important;
+  }
+
+  .ai-thought-shimmer {
+    background-image: none !important;
+    -webkit-text-fill-color: currentColor !important;
+    animation: none !important;
+  }
+
+  .ai-call-chip-fill,
+  .ai-refine-sweep,
+  .ai-voice-eq-bar {
+    animation: none !important;
   }
 
   .shiny-text {

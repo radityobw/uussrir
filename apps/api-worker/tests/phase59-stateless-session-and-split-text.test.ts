@@ -206,27 +206,31 @@ describe('Phase 59 Gate: Cross-Isolate Signed Session Tokens & Universal SplitTe
     expect(checkAfterLogout.status).toBe(401);
   });
 
-  it('applies SplitText across portfolio and web headers, hardens frontend login credentials, and preserves ADR-015 + zero-slop', () => {
+  it('applies FadeContent across portfolio and web headers, hardens frontend login credentials, and preserves ADR-015 + zero-slop', () => {
     const readRepo = (relPath: string) => fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
 
     const portMotion = readRepo('apps/portfolio/src/components/ReactBitsMotion.tsx');
     const portApp = readRepo('apps/portfolio/src/App.tsx');
     const portCss = readRepo('apps/portfolio/src/index.css');
     expect(portMotion).toContain('export function SplitText');
+    expect(portMotion).toContain('export function FadeContent');
     expect(portCss).toContain('.split-mask');
     expect(portCss).toContain('.split-unit.is-visible');
-    expect(portApp.match(/<SplitText\b/g)?.length ?? 0).toBeGreaterThanOrEqual(8);
+    expect(portCss).toContain('.fade-content.is-visible');
+    expect(portApp.match(/<FadeContent\b/g)?.length ?? 0).toBeGreaterThanOrEqual(8);
 
     const webMotion = readRepo('apps/web/src/components/MotionMicro.tsx');
     const webApp = readRepo('apps/web/src/App.tsx');
     const webCss = readRepo('apps/web/src/index.css');
     expect(webMotion).toContain('export function SplitText');
+    expect(webMotion).toContain('export function FadeContent');
     expect(webMotion).not.toContain('lenis');
     expect(webMotion).not.toContain('three');
     expect(webCss).toContain('.split-mask');
+    expect(webCss).toContain('.fade-content.is-visible');
     expect(webApp).toContain("credentials: 'include'");
     expect(webApp).toContain('loginSucceededRef');
-    expect(webApp.match(/<SplitText\b/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
+    expect(webApp.match(/<FadeContent\b/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
 
     const headerViews = [
       'apps/web/src/components/TeacherDashboardView.tsx',
@@ -245,11 +249,12 @@ describe('Phase 59 Gate: Cross-Isolate Signed Session Tokens & Universal SplitTe
     ];
     for (const rel of headerViews) {
       const src = readRepo(rel);
-      expect(src).toContain('<SplitText');
+      expect(src).toContain('<FadeContent');
       expect(src).not.toMatch(/[\u2013\u2014]/);
     }
 
     const examSrc = readRepo('apps/web/src/components/ExamRunnerView.tsx');
     expect(examSrc).not.toContain('SplitText');
+    expect(examSrc).not.toContain('FadeContent');
   });
 });

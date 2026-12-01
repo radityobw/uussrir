@@ -4,15 +4,12 @@ import {
   FileText,
   Image,
   Maximize2,
-  Mic,
   Minimize2,
   Paperclip,
   RotateCcw,
-  Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Square,
   Video,
   X,
 } from 'lucide-react';
@@ -25,6 +22,15 @@ import {
   uploadFileToPresignedUrl,
   type AiChatAttachmentInput,
 } from '../lib/api';
+import {
+  CallChip,
+  PromptBar,
+  RefineFrame,
+  StatusLine,
+  ThoughtLine,
+  VoicePill,
+} from './AiCopilotMicro';
+import { PeekRating, SlideCommit, WarmTooltip } from './WorkspaceMicro';
 
 type RoutePath =
   | '/login'
@@ -56,6 +62,7 @@ interface ChatAttachment {
   previewUrl?: string;
   file?: File;
   fileId?: string;
+  stage?: 'queued' | 'uploading' | 'refining' | 'complete';
 }
 
 interface ChatMessage {
@@ -65,6 +72,9 @@ interface ChatMessage {
   tierBadge?: string;
   attachments?: ChatAttachment[];
   citations?: Array<{ label: string; route: RoutePath }>;
+  thoughtTrace?: { durationSec: number; steps: string[] };
+  callChip?: { label: string; status: 'success' | 'pending' | 'error'; durationSec: number };
+  rating?: number;
 }
 
 const MAX_ATTACHMENTS = 5;
@@ -499,6 +509,13 @@ export function AiCopilotDock({
   const [attachError, setAttachError] = useState<string | null>(null);
   const [stagedAttachments, setStagedAttachments] = useState<ChatAttachment[]>([]);
   const [recordingAudio, setRecordingAudio] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [draggingOver, setDraggingOver] = useState(false);
+  const [activeTrace, setActiveTrace] = useState<{
+    toolLabel: string;
+    steps: string[];
+    startedAt: number;
+  } | null>(null);
   const [showAllCommands, setShowAllCommands] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -524,10 +541,22 @@ export function AiCopilotDock({
   const objectUrlsRef = useRef<string[]>([]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
+  const discardRecordingRef = useRef(false);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, pendingWorkflow, undoItem, open, stagedAttachments.length]);
+  }, [messages, pendingWorkflow, undoItem, open, stagedAttachments.length, Boolean(activeTrace)]);
+
+  useEffect(() => {
+    if (!recordingAudio) {
+      setRecordSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setRecordSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [recordingAudio]);
 
   useEffect(() => {
     return () => {
@@ -573,10 +602,17 @@ export function AiCopilotDock({
         sizeBytes: Math.max(1, file.size),
         previewUrl,
         file,
+        stage: kind === 'image' || kind === 'video' ? 'refining' : 'complete',
       });
     }
     if (nextItems.length > 0) {
       setStagedAttachments((prev) => [...prev, ...nextItems]);
+      const addedIds = new Set(nextItems.map((i) => i.id));
+      window.setTimeout(() => {
+        setStagedAttachments((prev) =>
+          prev.map((item) => (addedIds.has(item.id) ? { ...item, stage: 'complete' } : item))
+        );
+      }, 420);
     }
   };
 
@@ -584,9 +620,18 @@ export function AiCopilotDock({
     setStagedAttachments((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const handleCancelRecording = () => {
+    discardRecordingRef.current = true;
+    if (recorderRef.current && recordingAudio) {
+      recorderRef.current.stop();
+    }
+    setRecordingAudio(false);
+  };
+
   const handleToggleRecording = async () => {
     setAttachError(null);
     if (recordingAudio && recorderRef.current) {
+      discardRecordingRef.current = false;
       recorderRef.current.stop();
       setRecordingAudio(false);
       return;
@@ -598,6 +643,7 @@ export function AiCopilotDock({
     }
 
     try {
+      discardRecordingRef.current = false;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
       recordChunksRef.current = [];
@@ -606,6 +652,11 @@ export function AiCopilotDock({
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
+        if (discardRecordingRef.current) {
+          recordChunksRef.current = [];
+          discardRecordingRef.current = false;
+          return;
+        }
         const mimeType = recorder.mimeType || 'audio/webm';
         const blob = new Blob(recordChunksRef.current, { type: mimeType });
         if (blob.size > 0) {
@@ -628,19 +679,32 @@ export function AiCopilotDock({
     const attachedNow = [...stagedAttachments];
     if ((!clean && attachedNow.length === 0) || sending) return;
 
+    const userMessageId = `u-${Date.now()}`;
+    const traceStart = Date.now();
+    const traceSteps = [
+      `Membaca konteks halaman ${contextLabel}`,
+      ...(attachedNow.length > 0 ? [`Menyiapkan ${attachedNow.length} lampiran & menyamarkan data siswa`] : []),
+      requestedTool ? `Memeriksa aksi: ${getFriendlyActionTitle(requestedTool)}` : 'Menyusun jawaban sesuai aturan sekolah',
+    ];
+
     setAttachError(null);
     setMessages((prev) => [
       ...prev,
       {
-        id: `u-${Date.now()}`,
+        id: userMessageId,
         role: 'user',
         text: clean,
-        attachments: attachedNow.length > 0 ? attachedNow : undefined,
+        attachments: attachedNow.length > 0 ? attachedNow.map((a) => ({ ...a, stage: 'complete' })) : undefined,
       },
     ]);
     setInput('');
     setStagedAttachments([]);
     setSending(true);
+    setActiveTrace({
+      toolLabel: requestedTool ? getFriendlyActionTitle(requestedTool) : 'Memproses ruang kerja Ibu Uus',
+      steps: traceSteps,
+      startedAt: traceStart,
+    });
 
     try {
       const uploadedMeta: AiChatAttachmentInput[] = [];
@@ -684,6 +748,14 @@ export function AiCopilotDock({
       });
       setPreviewMode(false);
       const citeRoute = (res.actionRoute as RoutePath | undefined) ?? undefined;
+      const elapsedSec = Math.max(0.2, Number(((Date.now() - traceStart) / 1000).toFixed(1)));
+      const chipStatus = res.tier === 3 ? 'error' : res.workflow ? 'pending' : 'success';
+      const chipLabel = res.workflow
+        ? getFriendlyActionTitle(res.workflow.toolName)
+        : requestedTool
+          ? getFriendlyActionTitle(requestedTool)
+          : getFriendlyTierBadge(res.tier);
+
       setMessages((prev) => [
         ...prev,
         {
@@ -691,6 +763,8 @@ export function AiCopilotDock({
           role: 'assistant',
           tierBadge: getFriendlyTierBadge(res.tier),
           text: res.reply,
+          thoughtTrace: { durationSec: elapsedSec, steps: traceSteps },
+          callChip: { label: chipLabel, status: chipStatus, durationSec: elapsedSec },
           citations: citeRoute ? [{ label: getRouteLinkLabel(citeRoute), route: citeRoute }] : undefined,
         },
       ]);
@@ -715,6 +789,7 @@ export function AiCopilotDock({
     } catch {
       // Fallback preview mode when backend API on :8080 is not running in this local session
       setPreviewMode(true);
+      const elapsedSec = Math.max(0.2, Number(((Date.now() - traceStart) / 1000).toFixed(1)));
       const lowerClean = clean.toLowerCase();
       const effectiveTier =
         simulatedTier ??
@@ -737,6 +812,8 @@ export function AiCopilotDock({
             id: `a-${Date.now()}`,
             role: 'assistant',
             tierBadge: 'Dilindungi Keamanan',
+            thoughtTrace: { durationSec: elapsedSec, steps: traceSteps },
+            callChip: { label: 'Dibatasi Kebijakan Privasi', status: 'error', durationSec: elapsedSec },
             text: 'Maaf Ibu, demi keamanan akun, Asisten tidak diizinkan membuka kata sandi, kunci rahasia, atau pengaturan inti sistem.',
           },
         ]);
@@ -754,6 +831,8 @@ export function AiCopilotDock({
             id: `a-${Date.now()}`,
             role: 'assistant',
             tierBadge: 'Menunggu Izin Ibu',
+            thoughtTrace: { durationSec: elapsedSec, steps: traceSteps },
+            callChip: { label: getFriendlyActionTitle(toolName), status: 'pending', durationSec: elapsedSec },
             text: `Untuk menjalankan "${getFriendlyActionTitle(toolName)}", silakan konfirmasi terlebih dahulu pada kotak persetujuan di bawah.`,
           },
         ]);
@@ -769,6 +848,8 @@ export function AiCopilotDock({
             id: `a-${Date.now()}`,
             role: 'assistant',
             tierBadge: 'Selesai (Bisa Dibatalkan)',
+            thoughtTrace: { durationSec: elapsedSec, steps: traceSteps },
+            callChip: { label: 'Pembaruan Ringan Selesai', status: 'success', durationSec: elapsedSec },
             text: `Pembaruan ringan "${clean}" sudah diterapkan. Bila kurang sesuai, klik "Batalkan Perubahan" di bawah.`,
           },
         ]);
@@ -779,6 +860,8 @@ export function AiCopilotDock({
             id: `a-${Date.now()}`,
             role: 'assistant',
             tierBadge: 'Lampiran Diterima',
+            thoughtTrace: { durationSec: elapsedSec, steps: traceSteps },
+            callChip: { label: 'Lampiran Multimodal Siap', status: 'success', durationSec: elapsedSec },
             text: buildMultimodalFallbackReply(attachedNow, clean),
             citations: [{ label: 'Simpan ke Bahan Ajar', route: '/teacher/materials' }],
           },
@@ -790,6 +873,8 @@ export function AiCopilotDock({
             id: `a-${Date.now()}`,
             role: 'assistant',
             tierBadge: 'Info Bahan Ajar',
+            thoughtTrace: { durationSec: elapsedSec, steps: traceSteps },
+            callChip: { label: `Ringkasan ${contextLabel}`, status: 'success', durationSec: elapsedSec },
             text: `Pada halaman ${contextLabel}, topik yang aktif saat ini meliputi Descriptive Text (Kelas 8A) serta daftar bahan ajar yang siap digunakan di kelas.`,
             citations: [
               { label: 'Materi Descriptive Text 8A', route: '/teacher/materials' },
@@ -800,6 +885,7 @@ export function AiCopilotDock({
       }
     } finally {
       setSending(false);
+      setActiveTrace(null);
     }
   };
 
@@ -900,32 +986,58 @@ export function AiCopilotDock({
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-xs text-[#4B586B]">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#5F8F72]" />
-            <span className="truncate">Halaman: {contextLabel}</span>
-            {previewMode && (
-              <span className="shrink-0 rounded bg-[#FEF6E2] px-1.5 py-0.5 text-[11px] font-semibold text-[#7A5A12]">
-                Mode Contoh
-              </span>
-            )}
+            <StatusLine
+              tone={
+                attachError
+                  ? 'error'
+                  : recordingAudio
+                    ? 'recording'
+                    : sending
+                      ? 'thinking'
+                      : pendingWorkflow
+                        ? 'awaiting'
+                        : previewMode
+                          ? 'preview'
+                          : 'idle'
+              }
+              label={
+                attachError
+                  ? 'Periksa lampiran sebelum dikirim'
+                  : recordingAudio
+                    ? 'Sedang merekam suara Ibu...'
+                    : sending
+                      ? 'Sedang memproses permintaan...'
+                      : pendingWorkflow
+                        ? 'Menunggu persetujuan Ibu'
+                        : previewMode
+                          ? `Mode Contoh | ${contextLabel}`
+                          : `Siap membantu | ${contextLabel}`
+              }
+            />
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={onToggleWide}
-            aria-label={wide ? 'Perkecil panel asisten' : 'Perlebar panel asisten'}
-            className="hidden cursor-pointer rounded-lg p-1.5 text-[#4B586B] hover:bg-[#E2D9C8]/50 hover:text-[#0D3B66] lg:inline-flex"
-          >
-            {wide ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup panel Asisten Mengajar"
-            className="cursor-pointer rounded-lg p-1.5 text-[#4B586B] hover:bg-[#E2D9C8]/50 hover:text-[#0D3B66]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <WarmTooltip content={wide ? 'Perkecil lebar panel' : 'Perlebar panel asisten'} side="bottom">
+            <button
+              type="button"
+              onClick={onToggleWide}
+              aria-label={wide ? 'Perkecil panel asisten' : 'Perlebar panel asisten'}
+              className="hidden cursor-pointer rounded-lg p-1.5 text-[#4B586B] hover:bg-[#E2D9C8]/50 hover:text-[#0D3B66] lg:inline-flex"
+            >
+              {wide ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          </WarmTooltip>
+          <WarmTooltip content="Tutup Asisten AI" shortcut="Ctrl+L" side="bottom">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup panel Asisten Mengajar"
+              className="cursor-pointer rounded-lg p-1.5 text-[#4B586B] hover:bg-[#E2D9C8]/50 hover:text-[#0D3B66]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </WarmTooltip>
         </div>
       </div>
 
@@ -996,29 +1108,33 @@ export function AiCopilotDock({
                 </div>
               )}
 
+              {msg.callChip && (
+                <CallChip
+                  label={msg.callChip.label}
+                  status={msg.callChip.status}
+                  durationSec={msg.callChip.durationSec}
+                />
+              )}
+
+              {msg.thoughtTrace && (
+                <ThoughtLine
+                  active={false}
+                  steps={msg.thoughtTrace.steps}
+                  durationSec={msg.thoughtTrace.durationSec}
+                />
+              )}
+
               {msg.attachments && msg.attachments.length > 0 && (
                 <div className="mb-2 space-y-2">
                   {msg.attachments.map((att) => (
                     <div key={att.id} className="max-w-full overflow-hidden rounded-xl border border-white/20 bg-black/10 p-1.5">
-                      {att.kind === 'image' && att.previewUrl ? (
-                        <div>
-                          <img
-                            src={att.previewUrl}
-                            alt={att.filename}
-                            className="max-h-48 w-full rounded-lg object-cover"
-                          />
-                          <div className="mt-1 truncate px-1 text-[11px] opacity-90">{att.filename}</div>
-                        </div>
-                      ) : att.kind === 'video' && att.previewUrl ? (
-                        <div>
-                          <video
-                            src={att.previewUrl}
-                            controls
-                            playsInline
-                            className="max-h-48 w-full rounded-lg bg-black"
-                          />
-                          <div className="mt-1 truncate px-1 text-[11px] opacity-90">{att.filename}</div>
-                        </div>
+                      {(att.kind === 'image' || att.kind === 'video') && att.previewUrl ? (
+                        <RefineFrame
+                          kind={att.kind}
+                          src={att.previewUrl}
+                          filename={att.filename}
+                          stage={att.stage ?? 'complete'}
+                        />
                       ) : att.kind === 'audio' && att.previewUrl ? (
                         <div className="space-y-1 p-1">
                           <div className="flex items-center gap-1.5 text-[11px] font-semibold">
@@ -1060,8 +1176,30 @@ export function AiCopilotDock({
                   ))}
                 </div>
               )}
+
+              {msg.role === 'assistant' && msg.id !== 'welcome-1' && (
+                <div className="mt-2.5 border-t border-[#E2D9C8]/70 pt-2">
+                  <PeekRating
+                    value={msg.rating ?? 0}
+                    onChange={(level) =>
+                      setMessages((prev) =>
+                        prev.map((m) => (m.id === msg.id ? { ...m, rating: level } : m))
+                      )
+                    }
+                    labels={['Kurang pas', 'Lumayan', 'Cukup jelas', 'Membantu', 'Sangat tepat']}
+                    caption="Kesesuaian:"
+                  />
+                </div>
+              )}
             </div>
           ))}
+
+          {sending && activeTrace && (
+            <div className="mr-2 space-y-2 rounded-2xl border border-[#C79A3A]/45 bg-[#FAF8F5] p-3 text-xs">
+              <CallChip label={activeTrace.toolLabel} status="running" />
+              <ThoughtLine active steps={activeTrace.steps} />
+            </div>
+          )}
         </div>
 
         {undoItem && (
@@ -1088,20 +1226,21 @@ export function AiCopilotDock({
               {getFriendlyActionTitle(pendingWorkflow.toolName)}
             </div>
             <p className="mt-1 text-xs text-[#4B586B]">{pendingWorkflow.impact}</p>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 space-y-2">
+              <SlideCommit
+                key={pendingWorkflow.id}
+                label="Geser untuk Setujui"
+                committingLabel="Menjalankan..."
+                doneLabel="Disetujui Ibu"
+                tone="navy"
+                onCommit={() => handleConfirmTier2('approve')}
+              />
               <button
                 type="button"
                 onClick={() => void handleConfirmTier2('cancel')}
-                className="flex-1 cursor-pointer rounded-lg border border-[#C4B7A0] bg-white py-2 text-xs font-semibold text-[#4B586B]"
+                className="w-full cursor-pointer rounded-lg border border-[#C4B7A0] bg-white py-2 text-xs font-semibold text-[#4B586B] hover:bg-[#FAF8F5]"
               >
                 Jangan Lakukan
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmTier2('approve')}
-                className="flex-1 cursor-pointer rounded-lg bg-[#0D3B66] py-2 text-xs font-semibold text-white"
-              >
-                Ya, Setujui
               </button>
             </div>
           </div>
@@ -1111,194 +1250,203 @@ export function AiCopilotDock({
       </div>
 
       {/* Sticky Bottom Multimodal Composer */}
-      <form
+      <PromptBar
+        dragging={draggingOver}
+        sending={sending}
+        canSend={Boolean(input.trim() || stagedAttachments.length > 0)}
         onSubmit={(e) => {
           e.preventDefault();
           void runCopilotRequest(input);
         }}
-        onDragOver={(e) => e.preventDefault()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!draggingOver) setDraggingOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDraggingOver(false);
+          }
+        }}
         onDrop={(e) => {
           e.preventDefault();
+          setDraggingOver(false);
           if (e.dataTransfer.files.length > 0) stageFiles(e.dataTransfer.files);
         }}
-        className="border-t border-[#E2D9C8] bg-[#FAF8F5] p-3"
-      >
-        {attachError && (
-          <div className="mb-2 rounded-xl border border-[#D65A71]/40 bg-[#FDECEE] px-3 py-2 text-xs font-medium text-[#A61D2F]">
-            {attachError}
-          </div>
-        )}
-
-        {stagedAttachments.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {stagedAttachments.map((att) => (
-              <div
-                key={att.id}
-                className="flex max-w-full items-center gap-1.5 rounded-xl border border-[#C4B7A0] bg-white px-2 py-1 text-xs text-[#0D3B66]"
-              >
-                {att.kind === 'image' && att.previewUrl ? (
-                  <img src={att.previewUrl} alt={att.filename} className="h-6 w-6 shrink-0 rounded object-cover" />
-                ) : att.kind === 'video' ? (
-                  <Video className="h-3.5 w-3.5 shrink-0 text-[#D65A71]" />
-                ) : att.kind === 'audio' ? (
-                  <FileAudio className="h-3.5 w-3.5 shrink-0 text-[#5F8F72]" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-[#C79A3A]" />
-                )}
-                <span className="max-w-[140px] truncate font-medium">{att.filename}</span>
-                <span className="shrink-0 text-[10px] text-[#6E7A8A]">{formatFileSize(att.sizeBytes)}</span>
-                <button
-                  type="button"
-                  onClick={() => removeStagedAttachment(att.id)}
-                  aria-label={`Hapus lampiran ${att.filename}`}
-                  className="shrink-0 cursor-pointer rounded p-0.5 text-[#A61D2F] hover:bg-[#FDECEE]"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+        topNotice={
+          <>
+            {attachError && (
+              <div className="mb-2 rounded-xl border border-[#D65A71]/40 bg-[#FDECEE] px-3 py-2 text-xs font-medium text-[#A61D2F]">
+                {attachError}
               </div>
-            ))}
-          </div>
-        )}
+            )}
 
-        <input
-          id="ai-attach-image"
-          name="aiAttachImage"
-          ref={imageInputRef}
-          type="file"
-          accept=".png,.jpg,.jpeg,.webp,.gif"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) stageFiles(e.target.files);
-            e.target.value = '';
-          }}
-        />
-        <input
-          id="ai-attach-video"
-          name="aiAttachVideo"
-          ref={videoInputRef}
-          type="file"
-          accept=".mp4,.webm,.mov"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) stageFiles(e.target.files);
-            e.target.value = '';
-          }}
-        />
-        <input
-          id="ai-attach-audio"
-          name="aiAttachAudio"
-          ref={audioInputRef}
-          type="file"
-          accept=".mp3,.wav,.m4a,.ogg,.webm"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) stageFiles(e.target.files);
-            e.target.value = '';
-          }}
-        />
-        <input
-          id="ai-attach-doc"
-          name="aiAttachDoc"
-          ref={docInputRef}
-          type="file"
-          accept=".pdf,.docx,.pptx,.xlsx,.csv,.txt"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) stageFiles(e.target.files);
-            e.target.value = '';
-          }}
-        />
+            {stagedAttachments.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {stagedAttachments.map((att) => (
+                  <div
+                    key={att.id}
+                    className="flex max-w-full items-center gap-1.5 rounded-xl border border-[#C4B7A0] bg-white px-2 py-1 text-xs text-[#0D3B66]"
+                  >
+                    {att.kind === 'image' && att.previewUrl ? (
+                      <img src={att.previewUrl} alt={att.filename} className="h-6 w-6 shrink-0 rounded object-cover" />
+                    ) : att.kind === 'video' ? (
+                      <Video className="h-3.5 w-3.5 shrink-0 text-[#D65A71]" />
+                    ) : att.kind === 'audio' ? (
+                      <FileAudio className="h-3.5 w-3.5 shrink-0 text-[#5F8F72]" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-[#C79A3A]" />
+                    )}
+                    <span className="max-w-[140px] truncate font-medium">{att.filename}</span>
+                    <span className="shrink-0 text-[10px] text-[#6E7A8A]">
+                      {att.stage && att.stage !== 'complete' ? 'Menyiapkan...' : formatFileSize(att.sizeBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeStagedAttachment(att.id)}
+                      aria-label={`Hapus lampiran ${att.filename}`}
+                      className="shrink-0 cursor-pointer rounded p-0.5 text-[#A61D2F] hover:bg-[#FDECEE]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
-        <div className="rounded-2xl border border-[#C4B7A0] bg-white p-2.5 focus-within:border-[#0D3B66]">
-          <textarea
-            id="ai-copilot-prompt"
-            name="prompt"
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onPaste={(e) => {
-              const items = e.clipboardData?.files;
-              if (items && items.length > 0) stageFiles(items);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void runCopilotRequest(input);
-              }
-            }}
-            placeholder="Tulis permintaan atau tempel foto, video, suara, maupun file..."
-            className="w-full min-w-0 resize-none bg-transparent px-1.5 py-1 text-sm text-[#1E293B] focus:outline-none"
-          />
-
-          <div className="mt-2 grid grid-cols-5 gap-1 border-t border-[#F2EDE4] pt-2">
-            <button
-              type="button"
-              onClick={() => imageInputRef.current?.click()}
-              title="Lampirkan foto atau gambar"
-              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-            >
-              <Image className="h-3 w-3 shrink-0 text-[#C79A3A]" />
-              <span>Foto</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => videoInputRef.current?.click()}
-              title="Lampirkan video"
-              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-            >
-              <Video className="h-3 w-3 shrink-0 text-[#D65A71]" />
-              <span>Video</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => audioInputRef.current?.click()}
-              title="Lampirkan rekaman suara"
-              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-            >
-              <FileAudio className="h-3 w-3 shrink-0 text-[#5F8F72]" />
-              <span>Suara</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => docInputRef.current?.click()}
-              title="Lampirkan file PDF atau Word"
-              className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-            >
-              <Paperclip className="h-3 w-3 shrink-0 text-[#0D3B66]" />
-              <span>File</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleToggleRecording()}
-              title={recordingAudio ? 'Hentikan rekaman suara' : 'Rekam suara langsung'}
-              className={`flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[11px] font-semibold ${
-                recordingAudio
-                  ? 'bg-[#D65A71] text-white'
-                  : 'bg-[#FAF8F5] text-[#0D3B66] hover:bg-[#F2EDE4]'
-              }`}
-            >
-              {recordingAudio ? <Square className="h-3 w-3 shrink-0" /> : <Mic className="h-3 w-3 shrink-0 text-[#D65A71]" />}
-              <span>{recordingAudio ? 'Stop' : 'Rekam'}</span>
-            </button>
-          </div>
-
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[#6E7A8A]">Enter untuk kirim</span>
-            <button
-              type="submit"
-              disabled={sending || (!input.trim() && stagedAttachments.length === 0)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0D3B66] px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>Kirim</span>
-            </button>
-          </div>
-        </div>
-      </form>
+            <input
+              id="ai-attach-image"
+              name="aiAttachImage"
+              ref={imageInputRef}
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp,.gif"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) stageFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              id="ai-attach-video"
+              name="aiAttachVideo"
+              ref={videoInputRef}
+              type="file"
+              accept=".mp4,.webm,.mov"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) stageFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              id="ai-attach-audio"
+              name="aiAttachAudio"
+              ref={audioInputRef}
+              type="file"
+              accept=".mp3,.wav,.m4a,.ogg,.webm"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) stageFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              id="ai-attach-doc"
+              name="aiAttachDoc"
+              ref={docInputRef}
+              type="file"
+              accept=".pdf,.docx,.pptx,.xlsx,.csv,.txt"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) stageFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </>
+        }
+        toolbar={
+          recordingAudio ? (
+            <div className="mt-2 border-t border-[#F2EDE4] pt-2">
+              <VoicePill
+                recording
+                elapsedSec={recordSeconds}
+                onStart={() => void handleToggleRecording()}
+                onStop={() => void handleToggleRecording()}
+                onCancel={handleCancelRecording}
+              />
+            </div>
+          ) : (
+            <div className="mt-2 grid grid-cols-5 gap-1 border-t border-[#F2EDE4] pt-2">
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                title="Lampirkan foto atau gambar"
+                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+              >
+                <Image className="h-3 w-3 shrink-0 text-[#C79A3A]" />
+                <span>Foto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => videoInputRef.current?.click()}
+                title="Lampirkan video"
+                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+              >
+                <Video className="h-3 w-3 shrink-0 text-[#D65A71]" />
+                <span>Video</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => audioInputRef.current?.click()}
+                title="Lampirkan rekaman suara"
+                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+              >
+                <FileAudio className="h-3 w-3 shrink-0 text-[#5F8F72]" />
+                <span>Suara</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => docInputRef.current?.click()}
+                title="Lampirkan file PDF atau Word"
+                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
+              >
+                <Paperclip className="h-3 w-3 shrink-0 text-[#0D3B66]" />
+                <span>File</span>
+              </button>
+              <VoicePill
+                recording={false}
+                elapsedSec={0}
+                onStart={() => void handleToggleRecording()}
+                onStop={() => void handleToggleRecording()}
+                onCancel={handleCancelRecording}
+              />
+            </div>
+          )
+        }
+      >
+        <textarea
+          id="ai-copilot-prompt"
+          name="prompt"
+          rows={2}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onPaste={(e) => {
+            const items = e.clipboardData?.files;
+            if (items && items.length > 0) stageFiles(items);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void runCopilotRequest(input);
+            }
+          }}
+          placeholder="Tulis permintaan atau tempel foto, video, suara, maupun file..."
+          className="w-full min-w-0 resize-none bg-transparent px-1.5 py-1 text-sm text-[#1E293B] focus:outline-none"
+        />
+      </PromptBar>
     </aside>
   );
 }

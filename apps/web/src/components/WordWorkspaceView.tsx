@@ -39,7 +39,7 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { WordProcessorEditor } from './WordProcessorEditor';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { useEscapeKey } from '../lib/useEscapeKey';
 
@@ -689,7 +689,7 @@ export function WordWorkspaceView() {
           <div className="flex min-w-0 items-center gap-2">
             <FileText className="h-5 w-5 shrink-0 text-[#0D3B66]" />
             <div className="min-w-0">
-              <SplitText
+              <FadeContent
                 as="h1"
                 text="Dokumen Word"
                 className="block font-display truncate text-xl font-bold text-[#0D3B66]"

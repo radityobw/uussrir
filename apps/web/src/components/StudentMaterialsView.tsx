@@ -8,7 +8,7 @@ import {
   type RagCitationItem,
 } from '../lib/api';
 import { useEscapeKey } from '../lib/useEscapeKey';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
 
 const PREVIEW_STUDENT_MATERIALS: MaterialItem[] = [
   {
@@ -127,7 +127,7 @@ export function StudentMaterialsView() {
       <div className="rounded-2xl border border-[#E2D9C8] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <SplitText
+            <FadeContent
               as="h2"
               text="Materi Kelas & Pencarian Cepat"
               className="block font-display text-lg font-bold text-[#0D3B66]"

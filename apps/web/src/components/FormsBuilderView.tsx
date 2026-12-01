@@ -54,7 +54,7 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { useEscapeKey } from '../lib/useEscapeKey';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 
 const PREVIEW_CLASSES: ClassItem[] = [
@@ -855,7 +855,7 @@ export function FormsBuilderView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <SplitText
+          <FadeContent
             as="h1"
             text="Formulir Multifungsi & Survei"
             className="block font-display text-2xl font-bold text-[#0D3B66]"

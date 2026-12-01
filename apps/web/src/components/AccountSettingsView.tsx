@@ -39,7 +39,7 @@ import {
 import { generateQrMatrix } from '../lib/qr-svg';
 import { detectRuntimeShell, getRuntimeShellLabel } from '../lib/secure-storage';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
 
 export function translateAuditAction(action: string): string {
   switch (action) {
@@ -568,7 +568,7 @@ export function AccountSettingsView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <SplitText
+          <FadeContent
             as="h1"
             text="Pengaturan Akun & Keamanan"
             className="block font-display text-2xl font-bold text-[#0D3B66]"

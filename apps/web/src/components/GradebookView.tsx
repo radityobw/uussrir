@@ -43,8 +43,19 @@ import {
   type StudentItem,
 } from '../lib/api';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
+import { PeekRating, ScrubField, SlideCommit } from './WorkspaceMicro';
 import { useEscapeKey } from '../lib/useEscapeKey';
+
+const RUBRIC_QUICK_SCORES = [60, 70, 80, 88, 95] as const;
+
+function scoreToRubricLevel(score: number): number {
+  if (score >= 92) return 5;
+  if (score >= 84) return 4;
+  if (score >= 75) return 3;
+  if (score >= 65) return 2;
+  return score > 0 ? 1 : 0;
+}
 
 function getGradeStatusLabel(status: string): string {
   switch (status) {
@@ -391,8 +402,7 @@ export function GradebookView() {
     setEditReason('Penyesuaian nilai oleh Ibu Uus');
   };
 
-  const handleSubmitEditGrade = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeEditGradeSave = async () => {
     if (!editingGrade) return;
     setErrorMsg(null);
     const cleanReason = editReason.trim() || 'Penyesuaian nilai oleh guru';
@@ -415,6 +425,16 @@ export function GradebookView() {
       setGrades((p) => p.map((g) => (g.id === editingGrade.id ? res.grade : g)));
       setNotice(`Nilai ${editingGrade.studentNameSnapshot} diperbarui menjadi ${res.grade.score}.`);
       setEditingGrade(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui nilai.');
+      throw err;
+    }
+  };
+
+  const handleSubmitEditGrade = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await executeEditGradeSave();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui nilai.');
     }
@@ -650,7 +670,7 @@ export function GradebookView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <SplitText
+          <FadeContent
             as="h1"
             text="Daftar Nilai & Rekap"
             className="block font-display text-2xl font-bold text-[#0D3B66]"
@@ -809,16 +829,24 @@ export function GradebookView() {
                 </div>
               </div>
               <div className="flex flex-wrap items-end gap-3 text-xs">
-                <div className="w-28">
+                <div className="w-36">
                   <label className="mb-1 block font-semibold text-[#0D3B66]">Nilai (0-100)</label>
-                  <input
-                    type="number"
+                  <ScrubField
+                    value={manualScore}
+                    onChange={setManualScore}
                     min={0}
                     max={1000}
+                    step={1}
+                    unit="poin"
                     required
-                    value={manualScore}
-                    onChange={(e) => setManualScore(Number(e.target.value))}
-                    className="font-mono-code w-full rounded-xl border border-[#C4B7A0] px-3 py-2 font-bold"
+                    ariaLabel="Nilai manual siswa"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="mb-1 text-[11px] font-semibold text-[#0D3B66]">Preset Rubrik Cepat</div>
+                  <PeekRating
+                    value={scoreToRubricLevel(manualScore)}
+                    onChange={(lvl) => setManualScore(RUBRIC_QUICK_SCORES[lvl - 1] ?? 80)}
                   />
                 </div>
                 <div className="w-48">
@@ -1342,19 +1370,20 @@ export function GradebookView() {
                     <label htmlFor={`score-${job.id}`} className="font-semibold text-[#0D3B66]">
                       Nilai:
                     </label>
-                    <input
+                    <ScrubField
                       id={`score-${job.id}`}
-                      type="number"
                       min={0}
                       max={100}
+                      step={1}
                       value={jobDraftScores[job.id] ?? 85}
-                      onChange={(e) =>
+                      onChange={(nextScore) =>
                         setJobDraftScores((prev) => ({
                           ...prev,
-                          [job.id]: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                          [job.id]: Math.max(0, Math.min(100, nextScore)),
                         }))
                       }
-                      className="font-mono-code w-16 rounded-lg border border-[#C4B7A0] bg-white px-2 py-1 text-center text-xs font-bold text-[#0D3B66]"
+                      ariaLabel="Skor tugas siswa"
+                      className="w-24"
                     />
                   </div>
                   <button
@@ -1405,17 +1434,25 @@ export function GradebookView() {
                 <label className="block font-semibold text-[#0D3B66]" htmlFor="edit-grade-score">
                   Nilai Baru (0 - 100)
                 </label>
-                <input
-                  id="edit-grade-score"
-                  type="number"
-                  min={0}
-                  max={1000}
-                  step="0.5"
-                  required
-                  value={editScore}
-                  onChange={(e) => setEditScore(Math.max(0, Number(e.target.value) || 0))}
-                  className="font-mono-code mt-1 w-full rounded-xl border border-[#C4B7A0] px-3 py-2 text-sm font-bold text-[#0D3B66]"
-                />
+                <div className="mt-1 space-y-2">
+                  <ScrubField
+                    id="edit-grade-score"
+                    min={0}
+                    max={1000}
+                    step={0.5}
+                    scrubStep={1}
+                    unit="poin"
+                    required
+                    value={editScore}
+                    onChange={setEditScore}
+                    ariaLabel="Nilai baru siswa"
+                  />
+                  <PeekRating
+                    value={scoreToRubricLevel(editScore)}
+                    onChange={(lvl) => setEditScore(RUBRIC_QUICK_SCORES[lvl - 1] ?? 80)}
+                    caption="Rubrik:"
+                  />
+                </div>
               </div>
 
               <div>
@@ -1448,21 +1485,40 @@ export function GradebookView() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingGrade(null)}
-                  className="cursor-pointer rounded-xl border border-[#E2D9C8] px-4 py-2 font-semibold text-[#4B586B]"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="cursor-pointer rounded-xl bg-[#0D3B66] px-4 py-2 font-semibold text-white"
-                >
-                  Simpan Perubahan Nilai
-                </button>
-              </div>
+              {editStatus === 'published' ? (
+                <div className="space-y-2 pt-2">
+                  <SlideCommit
+                    label="Geser untuk Bagikan ke Siswa"
+                    committingLabel="Membagikan nilai..."
+                    doneLabel="Tampil di Portal Siswa"
+                    tone="sage"
+                    onCommit={executeEditGradeSave}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setEditingGrade(null)}
+                    className="w-full cursor-pointer rounded-xl border border-[#E2D9C8] px-4 py-2 font-semibold text-[#4B586B]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingGrade(null)}
+                    className="cursor-pointer rounded-xl border border-[#E2D9C8] px-4 py-2 font-semibold text-[#4B586B]"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="cursor-pointer rounded-xl bg-[#0D3B66] px-4 py-2 font-semibold text-white"
+                  >
+                    Simpan Perubahan Nilai
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         </div>

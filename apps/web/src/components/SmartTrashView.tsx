@@ -8,8 +8,9 @@ import {
   type TrashRecordItem,
 } from '../lib/api';
 import { useEscapeKey } from '../lib/useEscapeKey';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
+import { HoldButton } from './WorkspaceMicro';
 
 const PREVIEW_TRASH: TrashRecordItem[] = [
   {
@@ -132,8 +133,7 @@ export function SmartTrashView() {
     }
   };
 
-  const handlePurgeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executePurge = async () => {
     if (!purgeTarget) return;
     if (confirmInput !== 'HAPUS PERMANEN') {
       setErrorMsg('Ketik persis "HAPUS PERMANEN" untuk melanjutkan.');
@@ -159,6 +159,11 @@ export function SmartTrashView() {
     }
   };
 
+  const handlePurgeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executePurge();
+  };
+
   const filtered = items.filter((i) => {
     if (filterType !== 'all' && i.entityType !== filterType) return false;
     if (!searchQuery.trim()) return true;
@@ -171,7 +176,7 @@ export function SmartTrashView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <SplitText
+          <FadeContent
             as="h1"
             text="Tempat Sampah"
             className="block font-display text-2xl font-bold text-[#0D3B66]"
@@ -358,12 +363,14 @@ export function SmartTrashView() {
               >
                 Batal
               </button>
-              <button
-                type="submit"
-                className="cursor-pointer rounded-xl bg-[#A61D2F] px-4 py-2 text-xs font-semibold text-white"
-              >
-                Hapus Selamanya
-              </button>
+              <HoldButton
+                label="Tahan: Hapus Selamanya"
+                holdingLabel="Menghapus permanen..."
+                doneLabel="Terhapus"
+                tone="danger"
+                disabled={confirmInput !== 'HAPUS PERMANEN'}
+                onComplete={executePurge}
+              />
             </div>
           </form>
         </div>

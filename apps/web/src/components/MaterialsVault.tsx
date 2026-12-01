@@ -47,7 +47,7 @@ import {
   type RagCitationItem,
 } from '../lib/api';
 import { useEscapeKey } from '../lib/useEscapeKey';
-import { SplitText } from './MotionMicro';
+import { FadeContent } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 
 const VISIBILITY_META: Record<MaterialVisibility, { label: string; badgeClass: string }> = {
@@ -743,7 +743,7 @@ export function MaterialsVault({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <SplitText
+          <FadeContent
             as="h1"
             text="Bahan Ajar & Modul"
             className="block font-display text-2xl font-bold text-[#0D3B66]"
