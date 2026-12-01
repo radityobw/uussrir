@@ -17,7 +17,7 @@ import {
   type DashboardSummaryDto,
 } from '../lib/api';
 import { CalendarMonthWidget } from './CalendarMonthWidget';
-import { BorderGlow, CountUpMetric, FadeContent, ShinyText, SpotlightCard } from './MotionMicro';
+import { CountUpMetric, FadeContent, ShinyText, SpotlightCard } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { BranchedMenu, WarmTooltip } from './WorkspaceMicro';
 
@@ -167,7 +167,7 @@ export function TeacherDashboardView({
   const hasPendingConsent = summary.counts.pendingConsentStudents > 0;
 
   return (
-    <div className="workspace-enter space-y-6">
+    <div className="space-y-6">
       {/* Welcome Banner */}
       <section className="rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-6 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -254,105 +254,97 @@ export function TeacherDashboardView({
 
       {/* 4 Actionable Priority Cards */}
       <section aria-label="Ringkasan Prioritas Hari Ini" className="grid gap-4 @xl:grid-cols-2 @4xl:grid-cols-4">
-        <BorderGlow className="flex min-w-0">
-          <SpotlightCard
-            as="button"
-            type="button"
-            onClick={() => onNavigate('/teacher/grades')}
-            className={`flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-5 text-left transition-colors hover:border-[#0D3B66] ${
-              hasPendingGrades ? 'border-[#D65A71]/45 bg-[#FDECEE]/35' : 'border-[#E2D9C8] bg-[#FFFFFF]'
-            }`}
-          >
-            <div>
-              <div className="text-sm font-semibold text-[#4B586B]">Nilai Perlu Diperiksa</div>
-              <div className="font-mono-code mt-2 text-3xl font-bold text-[#A6344B]">
-                <CountUpMetric value={summary.counts.pendingGrades} />
-              </div>
-              <p className="mt-1 text-xs text-[#4B586B]">
-                {summary.counts.pendingGradingJobs > 0
-                  ? `${summary.counts.pendingGradingJobs} lembar foto/suara menunggu tinjauan`
-                  : `${summary.counts.publishedGrades} nilai sudah dibagikan ke siswa`}
-              </p>
+        <SpotlightCard
+          as="button"
+          type="button"
+          onClick={() => onNavigate('/teacher/grades')}
+          className={`flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-5 text-left transition-colors hover:border-[#0D3B66] ${
+            hasPendingGrades ? 'border-[#D65A71]/45 bg-[#FDECEE]/35' : 'border-[#E2D9C8] bg-[#FFFFFF]'
+          }`}
+        >
+          <div>
+            <div className="text-sm font-semibold text-[#4B586B]">Nilai Perlu Diperiksa</div>
+            <div className="font-mono-code mt-2 text-3xl font-bold text-[#A6344B]">
+              <CountUpMetric value={summary.counts.pendingGrades} />
             </div>
-            <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#A6344B]">
-              <span>{hasPendingGrades ? 'Tinjau nilai sekarang' : 'Buka daftar nilai'}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </div>
-          </SpotlightCard>
-        </BorderGlow>
+            <p className="mt-1 text-xs text-[#4B586B]">
+              {summary.counts.pendingGradingJobs > 0
+                ? `${summary.counts.pendingGradingJobs} lembar foto/suara menunggu tinjauan`
+                : `${summary.counts.publishedGrades} nilai sudah dibagikan ke siswa`}
+            </p>
+          </div>
+          <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#A6344B]">
+            <span>{hasPendingGrades ? 'Tinjau nilai sekarang' : 'Buka daftar nilai'}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </div>
+        </SpotlightCard>
 
-        <BorderGlow className="flex min-w-0">
-          <SpotlightCard
-            as="button"
-            type="button"
-            onClick={() => onNavigate('/teacher/assessments')}
-            className={`flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-5 text-left transition-colors hover:border-[#0D3B66] ${
-              hasActiveLive ? 'border-[#0D3B66]/40 bg-[#EBF3FA]/50' : 'border-[#E2D9C8] bg-[#FFFFFF]'
-            }`}
-          >
-            <div>
-              <div className="text-sm font-semibold text-[#4B586B]">Kuis Live Aktif</div>
-              <div className="font-mono-code mt-2 text-3xl font-bold text-[#0D3B66]">
-                <CountUpMetric value={summary.counts.activeLiveSessions} />
-              </div>
-              <p className="mt-1 text-xs text-[#4B586B]">
-                {summary.counts.publishedAssessments} paket soal siap dipakai di kelas
-              </p>
+        <SpotlightCard
+          as="button"
+          type="button"
+          onClick={() => onNavigate('/teacher/assessments')}
+          className={`flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-5 text-left transition-colors hover:border-[#0D3B66] ${
+            hasActiveLive ? 'border-[#0D3B66]/40 bg-[#EBF3FA]/50' : 'border-[#E2D9C8] bg-[#FFFFFF]'
+          }`}
+        >
+          <div>
+            <div className="text-sm font-semibold text-[#4B586B]">Kuis Live Aktif</div>
+            <div className="font-mono-code mt-2 text-3xl font-bold text-[#0D3B66]">
+              <CountUpMetric value={summary.counts.activeLiveSessions} />
             </div>
-            <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#0D3B66]">
-              <span>{hasActiveLive ? 'Buka ruang kuis' : 'Siapkan kuis kelas'}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </div>
-          </SpotlightCard>
-        </BorderGlow>
+            <p className="mt-1 text-xs text-[#4B586B]">
+              {summary.counts.publishedAssessments} paket soal siap dipakai di kelas
+            </p>
+          </div>
+          <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#0D3B66]">
+            <span>{hasActiveLive ? 'Buka ruang kuis' : 'Siapkan kuis kelas'}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </div>
+        </SpotlightCard>
 
-        <BorderGlow className="flex min-w-0">
-          <SpotlightCard
-            as="button"
-            type="button"
-            onClick={() => onNavigate('/teacher/rpm')}
-            className="flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-5 text-left transition-colors hover:border-[#0D3B66]"
-          >
-            <div>
-              <div className="text-sm font-semibold text-[#4B586B]">Rencana Ajar (RPM)</div>
-              <div className="font-mono-code mt-2 text-3xl font-bold text-[#7A5A12]">
-                <CountUpMetric value={summary.counts.activeRpms} />
-              </div>
-              <p className="mt-1 text-xs text-[#4B586B]">
-                {summary.counts.activeMaterials} bahan ajar aktif ({summary.counts.publicMaterials} umum)
-              </p>
+        <SpotlightCard
+          as="button"
+          type="button"
+          onClick={() => onNavigate('/teacher/rpm')}
+          className="flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-5 text-left transition-colors hover:border-[#0D3B66]"
+        >
+          <div>
+            <div className="text-sm font-semibold text-[#4B586B]">Rencana Ajar (RPM)</div>
+            <div className="font-mono-code mt-2 text-3xl font-bold text-[#7A5A12]">
+              <CountUpMetric value={summary.counts.activeRpms} />
             </div>
-            <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#7A5A12]">
-              <span>Kelola rencana &amp; bahan ajar</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </div>
-          </SpotlightCard>
-        </BorderGlow>
+            <p className="mt-1 text-xs text-[#4B586B]">
+              {summary.counts.activeMaterials} bahan ajar aktif ({summary.counts.publicMaterials} umum)
+            </p>
+          </div>
+          <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#7A5A12]">
+            <span>Kelola rencana &amp; bahan ajar</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </div>
+        </SpotlightCard>
 
-        <BorderGlow className="flex min-w-0">
-          <SpotlightCard
-            as="button"
-            type="button"
-            onClick={() => onNavigate('/teacher/students')}
-            className={`flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-5 text-left transition-colors hover:border-[#0D3B66] ${
-              hasPendingConsent ? 'border-[#C79A3A]/55 bg-[#FEF6E2]/55' : 'border-[#E2D9C8] bg-[#FFFFFF]'
-            }`}
-          >
-            <div>
-              <div className="text-sm font-semibold text-[#4B586B]">Izin Orang Tua Menunggu</div>
-              <div className="font-mono-code mt-2 text-3xl font-bold text-[#2B593F]">
-                <CountUpMetric value={summary.counts.pendingConsentStudents} />
-              </div>
-              <p className="mt-1 text-xs text-[#4B586B]">
-                Dari {summary.counts.activeStudents} siswa aktif terdaftar
-              </p>
+        <SpotlightCard
+          as="button"
+          type="button"
+          onClick={() => onNavigate('/teacher/students')}
+          className={`flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-5 text-left transition-colors hover:border-[#0D3B66] ${
+            hasPendingConsent ? 'border-[#C79A3A]/55 bg-[#FEF6E2]/55' : 'border-[#E2D9C8] bg-[#FFFFFF]'
+          }`}
+        >
+          <div>
+            <div className="text-sm font-semibold text-[#4B586B]">Izin Orang Tua Menunggu</div>
+            <div className="font-mono-code mt-2 text-3xl font-bold text-[#2B593F]">
+              <CountUpMetric value={summary.counts.pendingConsentStudents} />
             </div>
-            <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#2B593F]">
-              <span>{hasPendingConsent ? 'Catat izin wali' : 'Kelola data siswa'}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </div>
-          </SpotlightCard>
-        </BorderGlow>
+            <p className="mt-1 text-xs text-[#4B586B]">
+              Dari {summary.counts.activeStudents} siswa aktif terdaftar
+            </p>
+          </div>
+          <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#2B593F]">
+            <span>{hasPendingConsent ? 'Catat izin wali' : 'Kelola data siswa'}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </div>
+        </SpotlightCard>
       </section>
 
       {/* Calm 2-Column Lower Area */}

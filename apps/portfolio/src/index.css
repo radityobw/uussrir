@@ -117,7 +117,7 @@ html.reveal-ready [data-reveal][data-revealed='true'] {
 
 .blur-word.is-visible {
   opacity: 1;
-  filter: blur(0px);
+  filter: none;
   transform: translate3d(0, 0, 0);
 }
 
@@ -151,7 +151,7 @@ html.reveal-ready [data-reveal][data-revealed='true'] {
 
 .fade-content {
   opacity: var(--fade-initial-opacity, 0);
-  filter: blur(var(--fade-blur, 7px));
+  filter: blur(var(--fade-blur, 0px));
   transform: translate3d(0, 8px, 0);
   transition:
     opacity var(--fade-duration, 620ms) cubic-bezier(0.22, 1, 0.36, 1),
@@ -162,7 +162,7 @@ html.reveal-ready [data-reveal][data-revealed='true'] {
 
 .fade-content.is-visible {
   opacity: 1;
-  filter: blur(0px);
+  filter: none;
   transform: translate3d(0, 0, 0);
 }
 

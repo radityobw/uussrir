@@ -20,9 +20,9 @@ describe('Phase 61 Gate: FadeContent Headers, Spacing Fix & ReactBits Chatbot/Wo
       expect(src).toMatch(/<\/span>\s*\{wIdx < words\.length - 1 \? ' ' : ''\}\s*<\/Fragment>/);
     }
 
-    // VariableProximity also wraps words in Fragment so whitespace outside split-word-group is preserved
-    const vpFragmentMatches = portMotion.match(/<\/Fragment>/g)?.length ?? 0;
-    expect(vpFragmentMatches).toBeGreaterThanOrEqual(3);
+    // SplitText wraps words in Fragment so whitespace outside split-word-group is preserved
+    const fragmentMatches = portMotion.match(/<\/Fragment>/g)?.length ?? 0;
+    expect(fragmentMatches).toBeGreaterThanOrEqual(2);
 
     expect(portCss).toContain('.fade-content');
     expect(portCss).toContain('.fade-content.is-visible');

@@ -204,7 +204,7 @@ export function FadeContent({
   children,
   text,
   as = 'div',
-  blur = true,
+  blur = false,
   durationMs = 620,
   delayMs = 0,
   initialOpacity = 0,
@@ -247,7 +247,7 @@ export function FadeContent({
 
     const el = hostRef.current;
     if (!el) return;
-    if (el.getBoundingClientRect().top < window.innerHeight * 0.94) {
+    if (el.getBoundingClientRect().top < window.innerHeight * 0.98) {
       const rafId = requestAnimationFrame(() => {
         setVisible(true);
       });
@@ -264,7 +264,7 @@ export function FadeContent({
           }
         }
       },
-      { threshold: 0.12, rootMargin: '0px 0px -4% 0px' }
+      { threshold: 0.05, rootMargin: '0px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -550,113 +550,6 @@ export function ShinyText({
   );
 }
 
-export function VariableProximity({
-  text,
-  fromWeight = 420,
-  toWeight = 760,
-  radius = 110,
-  as = 'p',
-  className = '',
-}: {
-  text: string;
-  fromWeight?: number;
-  toWeight?: number;
-  radius?: number;
-  as?: 'p' | 'span' | 'div';
-  className?: string;
-}) {
-  const hostRef = useRef<HTMLElement>(null);
-  const charRefs = useRef<Array<HTMLSpanElement | null>>([]);
-  const rafRef = useRef(0);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host || prefersReducedMotion()) return;
-    if (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches) return;
-
-    const resetWeights = () => {
-      for (const el of charRefs.current) {
-        if (el) {
-          el.style.fontVariationSettings = `'wght' ${fromWeight}`;
-          el.style.color = '';
-        }
-      }
-    };
-
-    const handlePointerMove = (ev: PointerEvent) => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      const clientX = ev.clientX;
-      const clientY = ev.clientY;
-      rafRef.current = requestAnimationFrame(() => {
-        for (const el of charRefs.current) {
-          if (!el) continue;
-          const rect = el.getBoundingClientRect();
-          const cx = rect.left + rect.width * 0.5;
-          const cy = rect.top + rect.height * 0.5;
-          const dist = Math.hypot(clientX - cx, clientY - cy);
-          if (dist >= radius) {
-            el.style.fontVariationSettings = `'wght' ${fromWeight}`;
-            el.style.color = '';
-          } else {
-            const factor = Math.pow(Math.max(0, 1 - dist / radius), 2);
-            const nextWeight = Math.round(fromWeight + (toWeight - fromWeight) * factor);
-            el.style.fontVariationSettings = `'wght' ${nextWeight}`;
-            el.style.color = factor > 0.45 ? '#0D3B66' : '';
-          }
-        }
-      });
-    };
-
-    const handlePointerLeave = () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      resetWeights();
-    };
-
-    host.addEventListener('pointermove', handlePointerMove, { passive: true });
-    host.addEventListener('pointerleave', handlePointerLeave);
-    return () => {
-      host.removeEventListener('pointermove', handlePointerMove);
-      host.removeEventListener('pointerleave', handlePointerLeave);
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
-  }, [fromWeight, radius, text, toWeight]);
-
-  const words = text.split(/\s+/).filter(Boolean);
-  let charCounter = 0;
-  charRefs.current = [];
-  const Tag = as;
-
-  return (
-    <Tag ref={hostRef as never} className={className}>
-      {words.map((word, wIdx) => {
-        const chars = Array.from(word);
-        return (
-          <Fragment key={`${wIdx}-${word}`}>
-            <span className="split-word-group">
-              {chars.map((ch, cIdx) => {
-                const idx = charCounter;
-                charCounter += 1;
-                return (
-                  <span
-                    key={`${wIdx}-${cIdx}`}
-                    ref={(node) => {
-                      charRefs.current[idx] = node;
-                    }}
-                    style={{ fontVariationSettings: `'wght' ${fromWeight}` }}
-                  >
-                    {ch}
-                  </span>
-                );
-              })}
-            </span>
-            {wIdx < words.length - 1 ? ' ' : ''}
-          </Fragment>
-        );
-      })}
-    </Tag>
-  );
-}
-
 export function ScrollReveal({
   text,
   as = 'p',
@@ -696,21 +589,33 @@ export function ScrollReveal({
       rafId = 0;
       const vh = window.innerHeight || 800;
       const rect = host.getBoundingClientRect();
-      const startY = vh * 0.94;
-      const endY = vh * 0.42;
+      const startY = vh * 0.98;
+      const endY = vh * 0.74;
       const rawProgress = (startY - rect.top) / Math.max(startY - endY, 1);
-      const baseProgress = Math.max(0, Math.min(1, rawProgress));
+      const atPageBottom = window.scrollY + vh >= document.documentElement.scrollHeight - 48;
+      const settled = (atPageBottom && rect.top < vh) || rect.bottom <= vh * 0.9;
+      const baseProgress = settled ? 1 : Math.max(0, Math.min(1, rawProgress));
       const list = wordRefs.current;
       const total = Math.max(list.length, 1);
+
+      if (baseProgress >= 0.99) {
+        for (const el of list) {
+          if (!el) continue;
+          el.style.opacity = '1';
+          el.style.filter = 'none';
+          el.style.transform = 'none';
+        }
+        return;
+      }
 
       for (let i = 0; i < list.length; i += 1) {
         const el = list[i];
         if (!el) continue;
-        const wordStart = (i / total) * 0.48;
-        const local = Math.max(0, Math.min(1, (baseProgress - wordStart) / 0.52));
-        el.style.opacity = (0.3 + local * 0.7).toFixed(3);
-        el.style.filter = local > 0.96 ? 'none' : `blur(${((1 - local) * 1.6).toFixed(2)}px)`;
-        el.style.transform = `translate3d(0, ${((1 - local) * 5).toFixed(2)}px, 0)`;
+        const wordStart = (i / total) * 0.32;
+        const local = Math.max(0, Math.min(1, (baseProgress - wordStart) / 0.68));
+        el.style.opacity = (0.36 + local * 0.64).toFixed(3);
+        el.style.filter = 'none';
+        el.style.transform = `translate3d(0, ${((1 - local) * 4).toFixed(2)}px, 0)`;
       }
     };
 

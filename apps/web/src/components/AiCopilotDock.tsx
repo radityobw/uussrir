@@ -29,8 +29,42 @@ import {
   StatusLine,
   ThoughtLine,
   VoicePill,
+  type PromptBarCommand,
+  type PromptBarModel,
+  type PromptBarSource,
 } from './AiCopilotMicro';
 import { PeekRating, SlideCommit, WarmTooltip } from './WorkspaceMicro';
+
+const PROMPT_BAR_COMMANDS: PromptBarCommand[] = [
+  { key: 'ringkas', name: '/ringkas', description: 'Ringkas agenda & data ruang kerja hari ini', prompt: 'Ringkas ruang kerja semua fitur hari ini' },
+  { key: 'rpm', name: '/rpm', description: 'Susun draf Rencana Ajar (RPM) Kelas 8', prompt: 'Buat RPM kelas 8 tentang Invitation Letter' },
+  { key: 'surat', name: '/surat', description: 'Buat draf surat resmi atau wali murid', prompt: 'Buat surat wali murid undangan pertemuan kelas 8A' },
+  { key: 'kuis', name: '/kuis', description: 'Buat draf soal kuis atau buka sesi live', prompt: 'Buat kuis Narrative Text' },
+  { key: 'nilai', name: '/nilai', description: 'Lihat atau catat nilai tugas siswa', prompt: 'Lihat daftar nilai siswa yang perlu diperiksa' },
+  { key: 'kalender', name: '/kalender', description: 'Atur kalender akademik & pertemuan', prompt: 'Lihat jadwal kalender akademik semester aktif' },
+  { key: 'siswa', name: '/siswa', description: 'Cek daftar kelas, siswa, & izin orang tua', prompt: 'Lihat daftar siswa aktif' },
+  { key: 'sampah', name: '/sampah', description: 'Periksa berkas yang baru dihapus', prompt: 'Lihat tempat sampah' },
+];
+
+const PROMPT_BAR_SOURCES: PromptBarSource[] = [
+  { key: 'materials', name: 'Bahan Ajar', description: 'Materi PDF, modul, & handout aktif', kind: 'context' },
+  { key: 'rpm', name: 'Rencana Ajar (RPM)', description: 'Dokumen RPM & LKM Kelas 7-9', kind: 'context' },
+  { key: 'grades', name: 'Daftar Nilai', description: 'Rekap nilai kuis & tugas siswa', kind: 'context' },
+  { key: 'students', name: 'Siswa & Kelas', description: 'Daftar kelas & izin orang tua', kind: 'context' },
+  { key: 'calendar', name: 'Kalender Akademik', description: 'Jadwal pertemuan & hari libur', kind: 'context' },
+  { key: 'attach-image', name: 'Foto Lembar Kertas', description: 'Unggah PNG, JPG, atau WebP', attach: true, kind: 'image' },
+  { key: 'attach-video', name: 'Video Pembelajaran', description: 'Unggah MP4, WebM, atau MOV', attach: true, kind: 'video' },
+  { key: 'attach-audio', name: 'Rekaman Suara', description: 'Unggah MP3, WAV, atau M4A', attach: true, kind: 'audio' },
+  { key: 'attach-doc', name: 'Dokumen PDF / Word', description: 'Unggah PDF, DOCX, PPTX, XLSX', attach: true, kind: 'document' },
+];
+
+const PROMPT_BAR_MODELS: PromptBarModel[] = [
+  { key: 'ringkas', name: 'Cepat & Ringkas', tag: 'Harian' },
+  { key: 'detail', name: 'Detail Mengajar', tag: 'Lengkap' },
+  { key: 'bilingual', name: 'Bahasa Inggris', tag: 'Bilingual' },
+];
+
+const PROMPT_BAR_EFFORTS = ['Singkat', 'Seimbang', 'Mendalam'];
 
 type RoutePath =
   | '/login'
@@ -511,6 +545,9 @@ export function AiCopilotDock({
   const [recordingAudio, setRecordingAudio] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [draggingOver, setDraggingOver] = useState(false);
+  const [selectedSources, setSelectedSources] = useState<string[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>('ringkas');
+  const [selectedEffort, setSelectedEffort] = useState<string>('Seimbang');
   const [activeTrace, setActiveTrace] = useState<{
     toolLabel: string;
     steps: string[];
@@ -542,6 +579,7 @@ export function AiCopilotDock({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const discardRecordingRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -674,15 +712,45 @@ export function AiCopilotDock({
     }
   };
 
+  const handleStopRequest = () => {
+    const startedAt = activeTrace?.startedAt ?? Date.now();
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setSending(false);
+    setActiveTrace(null);
+    const elapsedSec = Math.max(0.1, Number(((Date.now() - startedAt) / 1000).toFixed(1)));
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        tierBadge: 'Dihentikan Ibu',
+        callChip: { label: 'Dihentikan Ibu', status: 'pending', durationSec: elapsedSec },
+        text: 'Permintaan dihentikan oleh Ibu sebelum selesai dijalankan.',
+      },
+    ]);
+  };
+
   const runCopilotRequest = async (promptText: string, requestedTool?: string, simulatedTier?: 0 | 1 | 2 | 3) => {
     const clean = promptText.trim();
     const attachedNow = [...stagedAttachments];
     if ((!clean && attachedNow.length === 0) || sending) return;
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    const activeSourceNames = PROMPT_BAR_SOURCES.filter(
+      (s) => !s.attach && selectedSources.includes(s.key)
+    ).map((s) => s.name);
+    const activeModelLabel =
+      PROMPT_BAR_MODELS.find((m) => m.key === selectedModel)?.name ?? 'Cepat & Ringkas';
+
     const userMessageId = `u-${Date.now()}`;
     const traceStart = Date.now();
     const traceSteps = [
       `Membaca konteks halaman ${contextLabel}`,
+      ...(activeSourceNames.length > 0 ? [`Konteks aktif: ${activeSourceNames.join(', ')}`] : []),
+      `Gaya: ${activeModelLabel} | Kedalaman: ${selectedEffort}`,
       ...(attachedNow.length > 0 ? [`Menyiapkan ${attachedNow.length} lampiran & menyamarkan data siswa`] : []),
       requestedTool ? `Memeriksa aksi: ${getFriendlyActionTitle(requestedTool)}` : 'Menyusun jawaban sesuai aturan sekolah',
     ];
@@ -736,16 +804,19 @@ export function AiCopilotDock({
         });
       }
 
-      const res = await chatAiCopilotApi({
-        message: clean,
-        requestedTool,
-        activeRoute,
-        toolArgs:
-          requestedTool === 'update_material_visibility'
-            ? { visibility: 'public' }
-            : undefined,
-        attachments: uploadedMeta.length > 0 ? uploadedMeta : undefined,
-      });
+      const res = await chatAiCopilotApi(
+        {
+          message: clean,
+          requestedTool,
+          activeRoute,
+          toolArgs:
+            requestedTool === 'update_material_visibility'
+              ? { visibility: 'public' }
+              : undefined,
+          attachments: uploadedMeta.length > 0 ? uploadedMeta : undefined,
+        },
+        { signal: controller.signal }
+      );
       setPreviewMode(false);
       const citeRoute = (res.actionRoute as RoutePath | undefined) ?? undefined;
       const elapsedSec = Math.max(0.2, Number(((Date.now() - traceStart) / 1000).toFixed(1)));
@@ -786,7 +857,10 @@ export function AiCopilotDock({
           })
         );
       }
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return;
+      }
       // Fallback preview mode when backend API on :8080 is not running in this local session
       setPreviewMode(true);
       const elapsedSec = Math.max(0.2, Number(((Date.now() - traceStart) / 1000).toFixed(1)));
@@ -1251,13 +1325,39 @@ export function AiCopilotDock({
 
       {/* Sticky Bottom Multimodal Composer */}
       <PromptBar
-        dragging={draggingOver}
-        sending={sending}
+        id="ai-copilot-prompt"
+        value={input}
+        onChange={setInput}
+        commands={PROMPT_BAR_COMMANDS}
+        sources={PROMPT_BAR_SOURCES}
+        selectedSources={selectedSources}
+        onToggleSource={(key) =>
+          setSelectedSources((prev) =>
+            prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+          )
+        }
+        onSelectAttachSource={(kind) => {
+          if (kind === 'image') imageInputRef.current?.click();
+          else if (kind === 'video') videoInputRef.current?.click();
+          else if (kind === 'audio') audioInputRef.current?.click();
+          else docInputRef.current?.click();
+        }}
+        models={PROMPT_BAR_MODELS}
+        selectedModel={selectedModel}
+        onModelChange={setSelectedModel}
+        efforts={PROMPT_BAR_EFFORTS}
+        selectedEffort={selectedEffort}
+        onEffortChange={setSelectedEffort}
+        busy={sending}
         canSend={Boolean(input.trim() || stagedAttachments.length > 0)}
+        dragging={draggingOver}
+        maxRows={5}
         onSubmit={(e) => {
           e.preventDefault();
           void runCopilotRequest(input);
         }}
+        onStop={handleStopRequest}
+        onPasteFiles={(files) => stageFiles(files)}
         onDragOver={(e) => {
           e.preventDefault();
           if (!draggingOver) setDraggingOver(true);
@@ -1426,27 +1526,7 @@ export function AiCopilotDock({
             </div>
           )
         }
-      >
-        <textarea
-          id="ai-copilot-prompt"
-          name="prompt"
-          rows={2}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onPaste={(e) => {
-            const items = e.clipboardData?.files;
-            if (items && items.length > 0) stageFiles(items);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void runCopilotRequest(input);
-            }
-          }}
-          placeholder="Tulis permintaan atau tempel foto, video, suara, maupun file..."
-          className="w-full min-w-0 resize-none bg-transparent px-1.5 py-1 text-sm text-[#1E293B] focus:outline-none"
-        />
-      </PromptBar>
+      />
     </aside>
   );
 }

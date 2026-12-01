@@ -21,7 +21,6 @@ import {
   ScrollReveal,
   ShinyText,
   SpotlightCard,
-  VariableProximity,
 } from './components/ReactBitsMotion';
 import { CardNav, type CardNavGroup } from './components/CardNav';
 import { ScrollStack } from './components/ScrollStack';
@@ -650,7 +649,7 @@ export default function App() {
                   as="h1"
                   immediate
                   text={t.hero.name}
-                  className="font-display hero-in mt-4 block text-4xl font-bold leading-[1.12] tracking-tight text-[#0D3B66] sm:text-5xl"
+                  className="font-display mt-4 block text-4xl font-bold leading-[1.12] tracking-tight text-[#0D3B66] sm:text-5xl"
                 />
 
                 <div
@@ -675,10 +674,12 @@ export default function App() {
                   />
                 </div>
 
-                <ScrollReveal
-                  text={t.hero.lead}
+                <p
                   className="hero-in mt-5 text-base leading-relaxed text-[#2F3B4C]"
-                />
+                  style={{ '--reveal-delay': '260ms' } as CSSProperties}
+                >
+                  {t.hero.lead}
+                </p>
 
                 <div
                   className="hero-in mt-7 flex flex-wrap items-center gap-5"
@@ -712,16 +713,15 @@ export default function App() {
                 id={ch.id}
                 className="snap-section flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
               >
-                <article data-reveal="up" className="w-full max-w-lg">
+                <article className="w-full max-w-lg">
                   <div className="flex items-center gap-3 border-b border-[#E2D9C8] pb-3">
                     <span className="font-mono-code text-xs font-bold text-[#7A5A12]">
                       {ch.num}
                     </span>
                     <span className="h-3 w-px bg-[#C4B7A0]" />
-                    <ShinyText
-                      text={ch.tag}
-                      className="text-xs font-semibold tracking-[0.1em] uppercase"
-                    />
+                    <span className="text-xs font-semibold tracking-[0.1em] text-[#7A5A12] uppercase">
+                      {ch.tag}
+                    </span>
                   </div>
 
                   <FadeContent
@@ -736,11 +736,9 @@ export default function App() {
                   />
 
                   <ul className="mt-6 divide-y divide-[#E6DEC8] border-y border-[#E6DEC8]">
-                    {ch.highlights.map((item, idx) => (
+                    {ch.highlights.map((item) => (
                       <li
                         key={item}
-                        data-reveal="fade"
-                        style={{ '--reveal-delay': `${idx * 70}ms` } as CSSProperties}
                         className="py-2.5 text-sm leading-relaxed text-[#1A2433]"
                       >
                         {item}
@@ -757,12 +755,9 @@ export default function App() {
               className="snap-section flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
             >
               <BorderGlow className="w-full max-w-xl">
-                <SpotlightCard
-                  data-reveal="up"
-                  className="w-full border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-7 sm:p-9"
-                >
-                  <p className="font-mono-code text-xs font-bold tracking-[0.14em] uppercase">
-                    <ShinyText text={t.finalCta.eyebrow} />
+                <div className="w-full border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-7 sm:p-9">
+                  <p className="font-mono-code text-xs font-bold tracking-[0.14em] text-[#7A5A12] uppercase">
+                    {t.finalCta.eyebrow}
                   </p>
                   <FadeContent
                     as="h2"
@@ -790,7 +785,7 @@ export default function App() {
                       <span>{t.finalCta.joinClass}</span>
                     </a>
                   </div>
-                </SpotlightCard>
+                </div>
               </BorderGlow>
             </section>
           </div>
@@ -802,19 +797,18 @@ export default function App() {
         {/* Educator Background Ledger */}
         <section id="educator-profile" className="snap-section border-b border-[#E2D9C8] bg-[#FAF8F5] py-20">
           <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-12">
-            <div data-reveal="up" className="lg:col-span-5">
-              <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
-                <ShinyText text={t.profileSection.eyebrow} />
+            <div className="lg:col-span-5">
+              <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#7A5A12]">
+                {t.profileSection.eyebrow}
               </p>
               <FadeContent
                 as="h2"
                 text={t.profileSection.heading}
                 className="font-display mt-2 block text-3xl font-bold leading-snug text-[#0D3B66]"
               />
-              <VariableProximity
-                text={t.profileSection.bio}
-                className="mt-4 text-base leading-relaxed text-[#4B586B]"
-              />
+              <p className="mt-4 text-base leading-relaxed text-[#4B586B]">
+                {t.profileSection.bio}
+              </p>
 
               <div className="mt-7 grid grid-cols-3 gap-4 border-t border-[#E2D9C8] pt-5">
                 {t.profileSection.stats.map((stat) => (
@@ -830,7 +824,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="lg:col-span-7">
+            <div data-reveal="up" className="lg:col-span-7">
               <dl className="divide-y divide-[#E2D9C8] border-y border-[#E2D9C8]">
                 {t.profileSection.credentials.map((cred, idx) => (
                   <div
@@ -857,9 +851,9 @@ export default function App() {
 
         {/* Public Learning Materials (Hairline Editorial Grid) */}
         <section id="open-materials" className="snap-section mx-auto max-w-7xl px-4 py-20 sm:px-6">
-          <div data-reveal="up" className="max-w-2xl">
-            <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
-              <ShinyText text={t.materialsSection.eyebrow} />
+          <div className="max-w-2xl">
+            <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#7A5A12]">
+              {t.materialsSection.eyebrow}
             </p>
             <FadeContent
               as="h2"
@@ -870,35 +864,32 @@ export default function App() {
           </div>
 
           <div className="mt-10 grid gap-8 md:grid-cols-3">
-            {displayedMaterials.map((item, idx) => (
-              <BorderGlow key={item.id} className="flex min-w-0">
-                <SpotlightCard
-                  as="button"
-                  type="button"
-                  data-reveal="up"
-                  style={{ '--reveal-delay': `${idx * 85}ms` } as CSSProperties}
-                  onClick={() => setActivePublicMaterial(item)}
-                  className="group flex w-full min-w-0 cursor-pointer flex-col justify-between border border-[#E2D9C8]/80 bg-white p-5 text-left hover:border-[#0D3B66]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-mono-code font-semibold text-[#7A5A12]">
-                        {item.grade}
-                      </span>
-                      <span className="text-[#6E7A8A]">{item.format}</span>
-                    </div>
-                    <h3 className="font-display mt-3 break-words text-lg font-bold text-[#0D3B66] group-hover:underline">
-                      {item.topic}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{item.summary}</p>
+            {displayedMaterials.map((item) => (
+              <SpotlightCard
+                key={item.id}
+                as="button"
+                type="button"
+                onClick={() => setActivePublicMaterial(item)}
+                className="group flex w-full min-w-0 cursor-pointer flex-col justify-between border border-[#E2D9C8]/80 bg-white p-5 text-left hover:border-[#0D3B66]"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-mono-code font-semibold text-[#7A5A12]">
+                      {item.grade}
+                    </span>
+                    <span className="text-[#6E7A8A]">{item.format}</span>
                   </div>
+                  <h3 className="font-display mt-3 break-words text-lg font-bold text-[#0D3B66] group-hover:underline">
+                    {item.topic}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{item.summary}</p>
+                </div>
 
-                  <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D3B66]">
-                    <span>{item.accessLabel}</span>
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </div>
-                </SpotlightCard>
-              </BorderGlow>
+                <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D3B66]">
+                  <span>{item.accessLabel}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </div>
+              </SpotlightCard>
             ))}
           </div>
         </section>
@@ -906,9 +897,9 @@ export default function App() {
         {/* Workspace Architecture (Sticky ScrollStack Deck) */}
         <section id="workspace-overview" className="snap-section border-t border-[#E2D9C8] bg-[#FAF8F5] py-20">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-12">
-            <div data-reveal="up" className="lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
-              <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
-                <ShinyText text={t.workspaceSection.eyebrow} />
+            <div className="lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
+              <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#7A5A12]">
+                {t.workspaceSection.eyebrow}
               </p>
               <FadeContent
                 as="h2"
@@ -922,12 +913,9 @@ export default function App() {
               <ScrollStack
                 items={t.workspaceSection.cards.map((card, cardIdx) => (
                   <BorderGlow key={card.title}>
-                    <SpotlightCard
-                      as="a"
-                      data-reveal="up"
-                      style={{ '--reveal-delay': `${cardIdx * 80}ms` } as CSSProperties}
+                    <a
                       href={getWorkspaceUrl(WORKSPACE_CARD_ROUTES[cardIdx] ?? '/teacher/dashboard')}
-                      className="group block border border-[#E2D9C8] bg-white p-6 shadow-xs hover:border-[#0D3B66]"
+                      className="group block border border-[#E2D9C8] bg-white p-6 shadow-xs transition-colors hover:border-[#0D3B66]"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-3 text-xs">
@@ -942,7 +930,7 @@ export default function App() {
                         {card.title}
                       </h3>
                       <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{card.desc}</p>
-                    </SpotlightCard>
+                    </a>
                   </BorderGlow>
                 ))}
               />

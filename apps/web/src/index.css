@@ -71,7 +71,7 @@ h1, h2, h3, .font-display {
 
 .fade-content {
   opacity: var(--fade-initial-opacity, 0);
-  filter: blur(var(--fade-blur, 6px));
+  filter: blur(var(--fade-blur, 0px));
   transform: translate3d(0, 6px, 0);
   transition:
     opacity var(--fade-duration, 520ms) cubic-bezier(0.22, 1, 0.36, 1),
@@ -82,7 +82,7 @@ h1, h2, h3, .font-display {
 
 .fade-content.is-visible {
   opacity: 1;
-  filter: blur(0px);
+  filter: none;
   transform: translate3d(0, 0, 0);
 }
 
@@ -289,6 +289,26 @@ h1, h2, h3, .font-display {
     background-color 180ms ease;
 }
 
+.ai-prompt-bar-spark {
+  border-color: #C79A3A;
+  box-shadow: 0 0 0 3px rgba(199, 154, 58, 0.16);
+}
+
+@keyframes aiPromptPopoverIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ai-prompt-popover {
+  animation: aiPromptPopoverIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Workspace ReactBits Micro Interactions */
 @keyframes wsBranchReveal {
   from {
@@ -370,6 +390,7 @@ h1, h2, h3, .font-display {
   .rotating-text-item,
   .ai-status-line-item,
   .ai-call-chip-shake,
+  .ai-prompt-popover,
   .ws-branch-panel,
   .ws-branch-node,
   .ws-scrub-bounce {

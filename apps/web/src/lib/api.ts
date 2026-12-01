@@ -1793,13 +1793,16 @@ export async function listAiCopilotToolsApi(): Promise<CopilotToolMetaDto[]> {
   return (await apiFetch<{ tools: CopilotToolMetaDto[] }>('/api/v1/ai/tools')).tools;
 }
 
-export async function chatAiCopilotApi(payload: {
-  message: string;
-  requestedTool?: string;
-  toolArgs?: Record<string, unknown>;
-  activeRoute?: string;
-  attachments?: AiChatAttachmentInput[];
-}): Promise<{
+export async function chatAiCopilotApi(
+  payload: {
+    message: string;
+    requestedTool?: string;
+    toolArgs?: Record<string, unknown>;
+    activeRoute?: string;
+    attachments?: AiChatAttachmentInput[];
+  },
+  options?: { signal?: AbortSignal }
+): Promise<{
   status: string;
   tier: number;
   toolName?: string;
@@ -1813,6 +1816,7 @@ export async function chatAiCopilotApi(payload: {
 }> {
   return apiFetch('/api/v1/ai/chat', {
     method: 'POST',
+    signal: options?.signal,
     body: JSON.stringify(payload),
   });
 }

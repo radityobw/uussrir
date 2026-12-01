@@ -145,7 +145,7 @@ export function FadeContent({
   children,
   text,
   as = 'div',
-  blur = true,
+  blur = false,
   durationMs = 520,
   delayMs = 0,
   initialOpacity = 0,
