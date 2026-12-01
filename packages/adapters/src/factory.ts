@@ -9,7 +9,7 @@ import {
   type AltchaChallengePayload,
 } from './captcha.js';
 import { CloudflareEdgeCacheAdapter, NoopEdgeCacheAdapter } from './edge-cache.js';
-import { MemoryEmailAdapter, ResendEmailAdapter, SmtpEmailAdapter } from './email.js';
+import { BrevoEmailAdapter, MemoryEmailAdapter, ResendEmailAdapter, SmtpEmailAdapter } from './email.js';
 import { LocalHashEmbeddingAdapter, OpenAICompatibleEmbeddingAdapter } from './embeddings.js';
 import { SafeRuleBasedAIGateway } from './ai-gateway.js';
 import {
@@ -107,9 +107,11 @@ export function createAdapters(env: AppEnv): AdapterRegistry {
   const email: EmailAdapter =
     env.EMAIL_DRIVER === 'resend'
       ? new ResendEmailAdapter(env.EMAIL_API_KEY, env.EMAIL_FROM)
-      : env.EMAIL_DRIVER === 'smtp'
-        ? new SmtpEmailAdapter(env.SMTP_URL, env.EMAIL_FROM)
-        : new MemoryEmailAdapter();
+      : env.EMAIL_DRIVER === 'brevo'
+        ? new BrevoEmailAdapter(env.EMAIL_API_KEY, env.EMAIL_FROM)
+        : env.EMAIL_DRIVER === 'smtp'
+          ? new SmtpEmailAdapter(env.SMTP_URL, env.EMAIL_FROM)
+          : new MemoryEmailAdapter();
 
   const embeddings: EmbeddingAdapter =
     env.EMBEDDING_DRIVER === 'openai_compat' && env.EMBEDDING_API_URL

@@ -16,7 +16,7 @@ import {
 import { CloudflareEdgeCacheAdapter, NoopEdgeCacheAdapter } from './edge-cache.js';
 import { LocalHashEmbeddingAdapter, OpenAICompatibleEmbeddingAdapter } from './embeddings.js';
 import type { AdapterRegistry } from './factory.js';
-import { MemoryEmailAdapter, ResendEmailAdapter } from './http-email.js';
+import { BrevoEmailAdapter, MemoryEmailAdapter, ResendEmailAdapter } from './http-email.js';
 import { MemoryCacheAdapter } from './memory-cache.js';
 import { MemoryS3StorageAdapter } from './memory-storage.js';
 import {
@@ -72,6 +72,7 @@ export type {
 export {
   AltchaCaptchaAdapter,
   ByokHttpAIGateway,
+  BrevoEmailAdapter,
   ByokHttpOCRAdapter,
   ByokHttpSTTAdapter,
   callByokCopilotText,
@@ -107,7 +108,7 @@ export function createWorkerAdapters(env: AppEnv): AdapterRegistry {
     throw new Error('Worker runtime requires CACHE_DRIVER=memory instead of ioredis.');
   }
   if (env.EMAIL_DRIVER === 'smtp') {
-    throw new Error('Worker runtime requires EMAIL_DRIVER=resend or memory instead of smtp.');
+    throw new Error('Worker runtime requires EMAIL_DRIVER=resend, brevo, or memory instead of smtp.');
   }
 
   const cache: CacheAdapter = new MemoryCacheAdapter();
@@ -158,7 +159,11 @@ export function createWorkerAdapters(env: AppEnv): AdapterRegistry {
       : new NoopEdgeCacheAdapter();
 
   const email: EmailAdapter =
-    env.EMAIL_DRIVER === 'resend' ? new ResendEmailAdapter(env.EMAIL_API_KEY, env.EMAIL_FROM) : new MemoryEmailAdapter();
+    env.EMAIL_DRIVER === 'resend'
+      ? new ResendEmailAdapter(env.EMAIL_API_KEY, env.EMAIL_FROM)
+      : env.EMAIL_DRIVER === 'brevo'
+        ? new BrevoEmailAdapter(env.EMAIL_API_KEY, env.EMAIL_FROM)
+        : new MemoryEmailAdapter();
 
   const embeddings: EmbeddingAdapter =
     env.EMBEDDING_DRIVER === 'openai_compat' && env.EMBEDDING_API_URL

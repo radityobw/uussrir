@@ -42,7 +42,7 @@ export const EnvSchema = z.object({
   CF_ZONE_ID: z.string().optional().default(''),
   CF_API_TOKEN: z.string().optional().default(''),
 
-  EMAIL_DRIVER: z.enum(['resend', 'smtp', 'memory']).default('memory'),
+  EMAIL_DRIVER: z.enum(['resend', 'brevo', 'smtp', 'memory']).default('memory'),
   SMTP_URL: z.string().optional().default('smtp://localhost:1025'),
   EMAIL_API_KEY: z.string().optional().default(''),
   EMAIL_FROM: z.string().default('Uus Teaching Workspace <noreply@uussrir.my.id>'),

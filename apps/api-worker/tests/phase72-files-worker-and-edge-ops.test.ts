@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  BrevoEmailAdapter,
   createWorkerAdapters,
   NoopEdgeCacheAdapter,
   signIsolatedFileDownloadUrl,
@@ -176,5 +177,75 @@ describe('Phase 72: Isolated Files Worker (files.uussrir.my.id) & Operational Ed
     expect(aiEmailRes.status).toBe(200);
     const aiEmailJson = (await aiEmailRes.json()) as { toolName: string };
     expect(aiEmailJson.toolName).toBe('test_email_delivery');
+  });
+
+  it('routes EMAIL_DRIVER=brevo to BrevoEmailAdapter with Brevo HTTP v3 payload and safe error handling', async () => {
+    const brevoEnv = parseEnv({
+      NODE_ENV: 'production',
+      APP_BASE_URL: 'https://app.uussrir.my.id',
+      PUBLIC_PORTFOLIO_URL: 'https://uussrir.my.id',
+      ASSET_PUBLIC_BASE_URL: 'https://files.uussrir.my.id',
+      FILES_SIGNING_SECRET: createHash('sha256').update('phase72-files-signing-secret').digest('hex'),
+      AUTH_SECRET: createHash('sha256').update('phase72-auth-secret').digest('hex'),
+      ENCRYPTION_MASTER_KEY: createHash('sha256').update('phase72-master-key').digest('hex'),
+      STORE_DRIVER: 'memory',
+      STORAGE_DRIVER: 'memory',
+      EMAIL_DRIVER: 'brevo',
+      EMAIL_API_KEY: 'xkeysib-secret-test-key-never-leak',
+      EMAIL_FROM: 'Uus Teaching Workspace <no-reply@uussrir.my.id>',
+    });
+
+    const adapters = createWorkerAdapters(brevoEnv);
+    expect(adapters.email).toBeInstanceOf(BrevoEmailAdapter);
+
+    const captured: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      captured.push({
+        url: String(input),
+        headers,
+        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      });
+      if (captured.length === 1) {
+        return new Response(JSON.stringify({ messageId: '<brevo-msg-001@uussrir.my.id>' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 });
+    }) as typeof fetch;
+
+    try {
+      const sent = await adapters.email.send({
+        to: 'Guru Uus <uus@uussrir.my.id>',
+        subject: 'Uji Brevo Workspace',
+        html: '<p>Halo</p>',
+        text: 'Halo',
+        replyTo: 'admin@uussrir.my.id',
+      });
+      expect(sent.messageId).toBe('<brevo-msg-001@uussrir.my.id>');
+      expect(captured[0].url).toBe('https://api.brevo.com/v3/smtp/email');
+      expect(captured[0].headers['api-key']).toBe('xkeysib-secret-test-key-never-leak');
+      expect(captured[0].body.sender).toEqual({
+        name: 'Uus Teaching Workspace',
+        email: 'no-reply@uussrir.my.id',
+      });
+      expect(captured[0].body.to).toEqual([{ name: 'Guru Uus', email: 'uus@uussrir.my.id' }]);
+      expect(captured[0].body.replyTo).toEqual({ email: 'admin@uussrir.my.id' });
+      expect(captured[0].body.htmlContent).toBe('<p>Halo</p>');
+      expect(captured[0].body.textContent).toBe('Halo');
+
+      await expect(
+        adapters.email.send({
+          to: 'siswa@uussrir.my.id',
+          subject: 'Gagal Auth',
+          html: '<p>Test</p>',
+          text: 'Test',
+        })
+      ).rejects.toThrow('Brevo API error (401)');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

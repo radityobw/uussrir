@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import type { EmailAdapter } from './interfaces.js';
-export { MemoryEmailAdapter, ResendEmailAdapter } from './http-email.js';
+export { BrevoEmailAdapter, MemoryEmailAdapter, ResendEmailAdapter } from './http-email.js';
 
 export class SmtpEmailAdapter implements EmailAdapter {
   private readonly transporter: nodemailer.Transporter;
