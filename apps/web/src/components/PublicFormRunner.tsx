@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, CheckCircle2, Download, Lock, Star } from 'lucide-react';
+import { SplitText } from './MotionMicro';
 import {
   ApiProblemError,
   getPublicFormApi,
@@ -197,7 +198,11 @@ export function PublicFormRunner({ token }: { token: string }) {
         <div className="flex items-center gap-3 border-b border-[#E2D9C8] pb-4">
           <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
-            <h1 className="font-display text-xl font-bold break-words text-[#0D3B66]">{title}</h1>
+            <SplitText
+              as="h1"
+              text={title}
+              className="block font-display text-xl font-bold break-words text-[#0D3B66]"
+            />
             <p className="text-xs text-[#4B586B]">Uus Teaching Workspace | SMP Negeri 4 Kota Serang</p>
           </div>
         </div>

@@ -38,15 +38,17 @@ describe('Phase 32 Gate: Editorial Portfolio Redesign & Decluttered Rencana Ajar
     }
   });
 
-  it('declutters RpmBuilderView into 4 primary tabs plus Arsip & Referensi dropdown and collapsible advanced options', () => {
+  it('declutters RpmBuilderView into 3 focused tabs plus Arsip & Referensi dropdown and Dokumen Word handoff', () => {
     const rpmSrc = readRepo('apps/web/src/components/RpmBuilderView.tsx');
 
     expect(rpmSrc).toContain('showMoreTabs');
     expect(rpmSrc).toContain('Arsip & Referensi');
     expect(rpmSrc).toContain('showRpmOptions');
     expect(rpmSrc).toContain('Kalender Akademik (1 Tahun)');
-    expect(rpmSrc).toContain('Pengolah Kata (Mode Word)');
+    expect(rpmSrc).toContain('Susun RPM');
     expect(rpmSrc).toContain('LKM (Lembar Kerja)');
+    expect(rpmSrc).toContain('Buka di Dokumen Word');
+    expect(rpmSrc).not.toContain('Pengolah Kata (Mode Word)');
     expect(rpmSrc).toContain('Format &amp; Susunan Bagian RPM (Modular)');
     expect(rpmSrc).not.toContain('Sparkles');
     expect(rpmSrc).not.toMatch(/[\u2013\u2014]/);

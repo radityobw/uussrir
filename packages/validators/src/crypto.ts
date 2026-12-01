@@ -189,6 +189,94 @@ export function hashToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
+export interface SignedSessionClaims {
+  uid: string;
+  wid: string;
+  uname: string;
+  role: string;
+  mfa: boolean;
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+/**
+ * Signs an HMAC-SHA256 stateless session token (`uss1.<payload>.<sig>`)
+ * so ephemeral memory-mode serverless isolates can verify and rehydrate active sessions.
+ */
+export function signSessionToken(claims: Omit<SignedSessionClaims, 'jti'>, authSecret: string): string {
+  const fullClaims: SignedSessionClaims = {
+    ...claims,
+    jti: generateOpaqueToken(12),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(fullClaims), 'utf8').toString('base64url');
+  const sigB64 = createHmac('sha256', authSecret).update(`uss1.${payloadB64}`).digest('base64url');
+  return `uss1.${payloadB64}.${sigB64}`;
+}
+
+export function verifySessionToken(
+  token: string,
+  authSecret: string,
+  nowMs = Date.now()
+): SignedSessionClaims | null {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'uss1') return null;
+  const payloadB64 = parts[1];
+  const sigB64 = parts[2];
+  if (!payloadB64 || !sigB64) return null;
+
+  const expectedSig = createHmac('sha256', authSecret).update(`uss1.${payloadB64}`).digest('base64url');
+  const providedBuf = Buffer.from(sigB64, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (providedBuf.length !== expectedBuf.length || !timingSafeEqual(providedBuf, expectedBuf)) {
+    return null;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+
+  const c = parsed as Record<string, unknown>;
+  if (
+    typeof c.uid !== 'string' ||
+    !c.uid ||
+    typeof c.wid !== 'string' ||
+    !c.wid ||
+    typeof c.uname !== 'string' ||
+    !c.uname ||
+    typeof c.role !== 'string' ||
+    !c.role ||
+    typeof c.jti !== 'string' ||
+    !c.jti ||
+    typeof c.mfa !== 'boolean' ||
+    typeof c.iat !== 'number' ||
+    !Number.isFinite(c.iat) ||
+    typeof c.exp !== 'number' ||
+    !Number.isFinite(c.exp)
+  ) {
+    return null;
+  }
+
+  if (c.exp <= nowMs) {
+    return null;
+  }
+
+  return {
+    uid: c.uid,
+    wid: c.wid,
+    uname: c.uname,
+    role: c.role,
+    mfa: c.mfa,
+    iat: c.iat,
+    exp: c.exp,
+    jti: c.jti,
+  };
+}
+
 export function generateRecoveryCodes(count = 10): Array<{ code: string; hash: string }> {
   const list: Array<{ code: string; hash: string }> = [];
   for (let i = 0; i < count; i++) {

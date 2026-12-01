@@ -8,6 +8,7 @@ import {
   type TrashRecordItem,
 } from '../lib/api';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import { SplitText } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 
 const PREVIEW_TRASH: TrashRecordItem[] = [
@@ -170,7 +171,11 @@ export function SmartTrashView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Tempat Sampah</h1>
+          <SplitText
+            as="h1"
+            text="Tempat Sampah"
+            className="block font-display text-2xl font-bold text-[#0D3B66]"
+          />
           <p className="mt-1 text-sm text-[#4B586B]">
             File, folder, atau data yang dihapus disimpan sementara selama 30 hari agar mudah dikembalikan jika tidak sengaja terhapus.
           </p>

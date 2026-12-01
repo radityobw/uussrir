@@ -188,7 +188,7 @@ export function WorksheetBuilderPanel({
                 onClick={onOpenInWordMode}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#0D3B66] bg-white px-3 py-1.5 text-xs font-semibold text-[#0D3B66] hover:bg-[#EBF3FA]"
               >
-                <span>Edit LKM di Mode MS Word</span>
+                <span>Edit LKM di Dokumen Word</span>
               </button>
             )}
           </div>

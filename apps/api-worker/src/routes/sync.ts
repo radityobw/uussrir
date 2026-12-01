@@ -6,6 +6,7 @@ import {
   hashToken,
   PkceChallengeRequestSchema,
   PkceExchangeSchema,
+  signSessionToken,
   SyncPushSchema,
   verifyPkceS256,
   type AppEnv,
@@ -133,8 +134,23 @@ export function registerSyncRoutes(
       );
     }
 
-    const accessToken = generateOpaqueToken(32);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const nowMs = Date.now();
+    const expiresAt = new Date(nowMs + 7 * 24 * 60 * 60 * 1000);
+    const accessToken =
+      deps.env.STORE_DRIVER === 'memory'
+        ? signSessionToken(
+            {
+              uid: user.id,
+              wid: user.workspaceId,
+              uname: user.username,
+              role: user.role,
+              mfa: user.mfaEnabled,
+              iat: nowMs,
+              exp: expiresAt.getTime(),
+            },
+            deps.env.AUTH_SECRET
+          )
+        : generateOpaqueToken(32);
     await deps.store.createSession({
       userId: user.id,
       workspaceId: user.workspaceId,

@@ -1,17 +1,21 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { BorderGlow, RotatingText, SplitText } from './components/MotionMicro';
 import {
   Bell,
   BookOpen,
   ClipboardCheck,
+  ClipboardList,
   Eye,
   EyeOff,
-  FilePlus2,
+  FileText,
   FolderOpen,
   GraduationCap,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Search,
   Settings,
@@ -156,10 +160,10 @@ const TEACHER_NAV: NavItem[] = [
   { id: 'home', label: 'Beranda', group: 'Utama', route: '/teacher/dashboard', icon: LayoutDashboard },
   { id: 'materials', label: 'Bahan Ajar', group: 'Mengajar', route: '/teacher/materials', icon: FolderOpen },
   { id: 'rpm', label: 'Rencana Ajar (RPM)', group: 'Mengajar', route: '/teacher/rpm', icon: BookOpen },
-  { id: 'word', label: 'Dokumen Word', group: 'Mengajar', route: '/teacher/word', icon: FilePlus2 },
+  { id: 'word', label: 'Dokumen Word', group: 'Mengajar', route: '/teacher/word', icon: FileText },
   { id: 'assessments', label: 'Kuis & Ujian Live', group: 'Mengajar', route: '/teacher/assessments', icon: ClipboardCheck },
   { id: 'students', label: 'Siswa & Kelas', group: 'Kelas & Nilai', route: '/teacher/students', icon: Users },
-  { id: 'forms', label: 'Formulir Siswa', group: 'Kelas & Nilai', route: '/teacher/forms', icon: FilePlus2 },
+  { id: 'forms', label: 'Formulir Siswa', group: 'Kelas & Nilai', route: '/teacher/forms', icon: ClipboardList },
   { id: 'grades', label: 'Daftar Nilai', group: 'Kelas & Nilai', route: '/teacher/grades', icon: GraduationCap },
   { id: 'trash', label: 'Tempat Sampah', group: 'Lainnya', route: '/teacher/trash', icon: Trash2 },
   { id: 'settings', label: 'Pengaturan Akun', group: 'Lainnya', route: '/teacher/settings', icon: Settings },
@@ -187,7 +191,7 @@ const PAGE_TITLE: Record<string, string> = {
   '/teacher/settings': 'Pengaturan Akun & Keamanan',
 };
 
-const QUICK_MENU_ITEMS: Array<{ title: string; hint: string; route: RoutePath; rpmTab?: 'calendar' | 'word' }> = [
+const QUICK_MENU_ITEMS: Array<{ title: string; hint: string; route: RoutePath; rpmTab?: 'calendar' }> = [
   { title: 'Beranda', hint: 'Ringkasan aktivitas & jalan pintas', route: '/teacher/dashboard' },
   { title: 'Bahan Ajar', hint: 'Simpan PDF, Word, dan materi kelas', route: '/teacher/materials' },
   { title: 'Rencana Ajar (RPM)', hint: 'Susun RPM & cetak PDF ber-kop', route: '/teacher/rpm' },
@@ -198,7 +202,7 @@ const QUICK_MENU_ITEMS: Array<{ title: string; hint: string; route: RoutePath; r
     rpmTab: 'calendar',
   },
   {
-    title: 'Pengolah Kata (Mode MS Word)',
+    title: 'Dokumen Word',
     hint: 'Tulis surat, handout, soal, notulen, RPM & impor/ekspor .docx',
     route: '/teacher/word',
   },
@@ -235,13 +239,11 @@ function translateEnrollmentStatus(status: string): string {
 function StudentDashboardOverview({
   identity,
   onIdentityLoaded,
-  onOpenMaterials,
   onGoLogin,
   onStartExam,
 }: {
   identity: StudentIdentity | null;
   onIdentityLoaded: (next: StudentIdentity) => void;
-  onOpenMaterials: () => void;
   onGoLogin: () => void;
   onStartExam: (exam: {
     attemptId: string;
@@ -365,15 +367,16 @@ function StudentDashboardOverview({
   };
 
   const displayName = identity?.fullName ?? 'Siswa';
-  const displayCode = identity?.studentCode ?? '-';
 
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-bold text-[#0D3B66]">
-            Selamat belajar, {displayName}
-          </h2>
+          <SplitText
+            as="h2"
+            text={`Selamat belajar, ${displayName}`}
+            className="block font-display text-lg font-bold text-[#0D3B66]"
+          />
         </div>
         <p className="mt-1 text-sm text-[#4B586B]">
           Akun belajar ini dijaga privasinya dengan izin orang tua/wali dan hanya menampilkan materi kelas Anda.
@@ -401,29 +404,18 @@ function StudentDashboardOverview({
             </div>
           </div>
         )}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[#0D3B66]/20 bg-[#EBF3FA] px-3 py-1 text-xs font-semibold text-[#0D3B66]">
-            Akun: {displayName}
-          </span>
-          <span className="font-mono-code inline-flex items-center whitespace-nowrap rounded-full border border-[#E2D9C8] bg-[#FAF8F5] px-3 py-1 text-xs font-semibold text-[#0D3B66]">
-            NIS: {displayCode}
-          </span>
-          {enrollments.map((e) => (
-            <span
-              key={e.id}
-              className="inline-flex items-center whitespace-nowrap rounded-full border border-[#E2D9C8] bg-[#FAF8F5] px-3 py-1 text-xs font-semibold text-[#0D3B66]"
-            >
-              Kelas {e.className ?? e.id} ({e.academicYearLabel ?? 'Tahun Ini'} | {translateEnrollmentStatus(e.status)})
-            </span>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={onOpenMaterials}
-          className="mt-4 cursor-pointer rounded-xl bg-[#0D3B66] px-4 py-2 text-xs font-semibold text-white"
-        >
-          Buka Materi Kelas
-        </button>
+        {enrollments.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {enrollments.map((e) => (
+              <span
+                key={e.id}
+                className="inline-flex items-center whitespace-nowrap rounded-full border border-[#E2D9C8] bg-[#FAF8F5] px-3 py-1 text-xs font-semibold text-[#0D3B66]"
+              >
+                Kelas {e.className ?? e.id} ({e.academicYearLabel ?? 'Tahun Ini'} | {translateEnrollmentStatus(e.status)})
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6">
@@ -648,6 +640,7 @@ export default function App() {
   const [studentIdentity, setStudentIdentity] = useState<StudentIdentity | null>(null);
   const [openBulkImportNext, setOpenBulkImportNext] = useState(false);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
+  const loginSucceededRef = useRef(false);
 
   const navigate = (next: RoutePath) => {
     window.history.pushState({}, '', next);
@@ -673,7 +666,7 @@ export default function App() {
           });
         }
       } catch {
-        if (!active) return;
+        if (!active || loginSucceededRef.current) return;
         setAuthUser(null);
       } finally {
         if (active) setAuthLoading(false);
@@ -732,6 +725,7 @@ export default function App() {
   }, [authUser, route, studentIdentity]);
 
   const handleLogout = async () => {
+    loginSucceededRef.current = false;
     try {
       await logoutApi();
     } catch {
@@ -769,6 +763,7 @@ export default function App() {
     };
     const onWorkspaceMutated = () => setWorkspaceRevision((v) => v + 1);
     const onAuthExpired = () => {
+      loginSucceededRef.current = false;
       setAuthUser(null);
       setStudentIdentity(null);
       setLoginError('Sesi masuk Anda telah berakhir. Silakan masuk kembali.');
@@ -797,6 +792,7 @@ export default function App() {
     try {
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           identifier,
@@ -814,6 +810,8 @@ export default function App() {
         setLoginError(data.detail ?? 'Gagal masuk. Periksa kembali identitas dan sandi.');
         return;
       }
+      loginSucceededRef.current = true;
+      setAuthLoading(false);
       setAuthUser(data.user);
       if (data.user.role === 'student') {
         setStudentIdentity({
@@ -915,7 +913,7 @@ export default function App() {
           <div className="flex items-center gap-3">
             <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
             <div>
-              <h1 className="font-display text-xl font-bold text-[#0D3B66]">Gabung Kelas Live</h1>
+              <SplitText as="h1" text="Gabung Kelas Live" className="block font-display text-xl font-bold text-[#0D3B66]" />
               <p className="text-xs text-[#4B586B]">SMP Negeri 4 Kota Serang</p>
             </div>
           </div>
@@ -1124,22 +1122,25 @@ export default function App() {
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E2D9C8] bg-[#FFFFFF] px-4 py-3 sm:px-5">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                    setMobileNavOpen((v) => !v);
-                  } else {
-                    setSidebarOpen((v) => !v);
-                  }
-                }}
+                onClick={() => setSidebarOpen((v) => !v)}
                 aria-label="Buka atau tutup menu kiri"
-                className="shrink-0 cursor-pointer rounded-lg p-1.5 text-[#0D3B66] hover:bg-[#F2EDE4]"
+                className="hidden shrink-0 cursor-pointer rounded-lg p-1.5 text-[#0D3B66] hover:bg-[#F2EDE4] md:inline-flex"
               >
-                <Menu className="h-4 w-4" />
+                {sidebarOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
               </button>
-              <span className="truncate font-display text-base font-bold text-[#0D3B66]">{activeTitle}</span>
+              <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-7 w-7 shrink-0 md:hidden" />
+              <SplitText
+                key={activeTitle}
+                as="span"
+                text={activeTitle}
+                splitType="chars"
+                delayMs={16}
+                maxStaggerMs={260}
+                className="truncate font-display text-base font-bold text-[#0D3B66]"
+              />
             </div>
 
             <div className="flex shrink-0 items-center gap-2.5">
@@ -1201,7 +1202,7 @@ export default function App() {
                 ) : route === '/teacher/assessments' ? (
                   <AssessmentLiveView />
                 ) : route === '/teacher/rpm' ? (
-                  <RpmBuilderView />
+                  <RpmBuilderView onOpenWordStudio={() => navigate('/teacher/word')} />
                 ) : route === '/teacher/word' ? (
                   <WordWorkspaceView />
                 ) : route === '/teacher/students' ? (
@@ -1266,7 +1267,9 @@ export default function App() {
             })}
             <button
               type="button"
-              onClick={() => setMobileNavOpen(true)}
+              onClick={() => setMobileNavOpen((v) => !v)}
+              aria-expanded={mobileNavOpen}
+              aria-label="Buka menu lainnya"
               className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${
                 mobileNavOpen || !MOBILE_BOTTOM_ROUTES.has(route) ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
               }`}
@@ -1324,42 +1327,50 @@ export default function App() {
                         `${item.title} ${item.hint}`.toLowerCase().includes(cleanQuery)
                       )
                     : QUICK_MENU_ITEMS;
-                  if (matches.length === 0) {
+                  const showAiToggle =
+                    !cleanQuery || 'buka tutup asisten mengajar ai panel kanan'.includes(cleanQuery);
+                  if (matches.length === 0 && !showAiToggle) {
                     return (
                       <div className="rounded-xl bg-[#FAF8F5] px-4 py-6 text-center text-xs text-[#6E7A8A]">
                         Menu yang cocok belum ditemukan. Coba ketik &quot;sandi&quot;, &quot;nilai&quot;, atau &quot;materi&quot;.
                       </div>
                     );
                   }
-                  return matches.map((item) => (
-                    <button
-                      key={item.title}
-                      type="button"
-                      onClick={() => {
-                        if (item.rpmTab) {
-                          window.sessionStorage.setItem('uussrir_rpm_tab', item.rpmTab);
-                        }
-                        navigate(item.route);
-                      }}
-                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left hover:bg-[#F2EDE4]"
-                    >
-                      <span className="font-semibold text-[#0D3B66]">{item.title}</span>
-                      <span className="truncate text-xs text-[#6E7A8A]">{item.hint}</span>
-                    </button>
-                  ));
+                  return (
+                    <>
+                      {matches.map((item) => (
+                        <button
+                          key={item.title}
+                          type="button"
+                          onClick={() => {
+                            if (item.rpmTab) {
+                              window.sessionStorage.setItem('uussrir_rpm_tab', item.rpmTab);
+                            }
+                            navigate(item.route);
+                          }}
+                          className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left hover:bg-[#F2EDE4]"
+                        >
+                          <span className="font-semibold text-[#0D3B66]">{item.title}</span>
+                          <span className="truncate text-xs text-[#6E7A8A]">{item.hint}</span>
+                        </button>
+                      ))}
+                      {showAiToggle && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCopilotOpen((v) => !v);
+                            setCmdOpen(false);
+                            setCmdQuery('');
+                          }}
+                          className="mt-1 flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-[#FEF6E2] px-3.5 py-2.5 text-left text-sm text-[#7A5A12] hover:bg-[#F6E8D2]"
+                        >
+                          <span className="font-semibold">Buka / Tutup Asisten Mengajar</span>
+                          <span className="text-xs">Panel Kanan</span>
+                        </button>
+                      )}
+                    </>
+                  );
                 })()}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCopilotOpen((v) => !v);
-                    setCmdOpen(false);
-                    setCmdQuery('');
-                  }}
-                  className="mt-1 flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-[#FEF6E2] px-3.5 py-2.5 text-left text-sm text-[#7A5A12] hover:bg-[#F6E8D2]"
-                >
-                  <span className="font-semibold">Buka / Tutup Asisten Mengajar</span>
-                  <span className="text-xs">Panel Kanan</span>
-                </button>
               </div>
               <div className="mt-4 flex justify-end">
                 <button
@@ -1398,9 +1409,12 @@ export default function App() {
               <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-9 w-9 shrink-0" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-display text-lg font-bold text-[#0D3B66]">
-                    {studentIdentity ? `Portal Siswa - ${studentIdentity.fullName}` : 'Portal Siswa'}
-                  </h1>
+                  <SplitText
+                    key={studentIdentity?.fullName ?? 'student'}
+                    as="h1"
+                    text={studentIdentity ? `Portal Siswa - ${studentIdentity.fullName}` : 'Portal Siswa'}
+                    className="block font-display text-lg font-bold text-[#0D3B66]"
+                  />
                   {studentIdentity && (
                     <span className="font-mono-code inline-flex items-center whitespace-nowrap rounded-full bg-[#EBF3FA] px-2.5 py-0.5 text-[11px] font-semibold text-[#0D3B66]">
                       NIS: {studentIdentity.studentCode}
@@ -1459,7 +1473,6 @@ export default function App() {
             <StudentDashboardOverview
               identity={studentIdentity}
               onIdentityLoaded={setStudentIdentity}
-              onOpenMaterials={() => navigate('/student/materials')}
               onGoLogin={() => navigate('/login')}
               onStartExam={(exam) => {
                 setActiveExam({ ...exam, returnRoute: '/student/dashboard' });
@@ -1520,14 +1533,27 @@ export default function App() {
   // Default: Unified Login (/login)
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10">
-      <div className="w-full max-w-md rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
-        <div className="flex items-center gap-3">
-          <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
-          <div>
-            <h1 className="font-display text-xl font-bold text-[#0D3B66]">Ruang Belajar Ibu Uus</h1>
-            <p className="text-xs text-[#4B586B]">Masuk untuk Guru atau Siswa (pakai NIS atau nama pengguna)</p>
+      <BorderGlow className="w-full max-w-md" radiusClass="rounded-3xl">
+        <div className="w-full rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
+          <div className="flex items-center gap-3">
+            <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
+            <div className="min-w-0">
+              <SplitText as="h1" text="Ruang Belajar Ibu Uus" className="block font-display text-xl font-bold text-[#0D3B66]" />
+              <p className="text-xs text-[#4B586B]">
+                Masuk untuk Guru atau Siswa ({' '}
+                <RotatingText
+                  texts={[
+                    'Bahan Ajar & Modul',
+                    'Rencana Ajar (RPM)',
+                    'Kuis & Ujian Live',
+                    'Daftar Nilai Siswa',
+                  ]}
+                  className="font-semibold text-[#0D3B66]"
+                />
+                {' '})
+              </p>
+            </div>
           </div>
-        </div>
 
         <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
           <div>
@@ -1627,7 +1653,8 @@ export default function App() {
           </div>
           <span className="text-[#6E7A8A]">SMP Negeri 4 Kota Serang</span>
         </div>
-      </div>
+        </div>
+      </BorderGlow>
     </div>
   );
 }

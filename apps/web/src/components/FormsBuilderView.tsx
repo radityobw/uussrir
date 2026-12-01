@@ -54,6 +54,7 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import { SplitText } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 
 const PREVIEW_CLASSES: ClassItem[] = [
@@ -854,7 +855,11 @@ export function FormsBuilderView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Formulir Multifungsi &amp; Survei</h1>
+          <SplitText
+            as="h1"
+            text="Formulir Multifungsi & Survei"
+            className="block font-display text-2xl font-bold text-[#0D3B66]"
+          />
           <p className="mt-1 text-sm text-[#4B586B]">
             Susun formulir umum, survei, daftar hadir, atau pendaftaran siswa dengan tampilan kartu interaktif, bagikan tautan, lalu lihat ringkasan grafik dan ekspor ke Excel.
           </p>

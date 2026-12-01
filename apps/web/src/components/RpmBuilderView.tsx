@@ -38,7 +38,9 @@ import {
 } from './FileExplorerKit';
 import { AcademicCalendarPanel } from './AcademicCalendarPanel';
 import { WorksheetBuilderPanel, buildAutoWorksheetFromRpm } from './WorksheetBuilderPanel';
-import { WordProcessorEditor, buildWordHtmlFromStructuredRpm } from './WordProcessorEditor';
+import { buildWordHtmlFromStructuredRpm } from './WordProcessorEditor';
+import { SplitText } from './MotionMicro';
+import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
   completeUploadApi,
@@ -310,8 +312,12 @@ const PREVIEW_CALENDARS: AcademicCalendarItemDto[] = [
   },
 ];
 
-export function RpmBuilderView() {
-  const [tab, setTab] = useState<'editor' | 'word' | 'calendar' | 'lkm' | 'explorer' | 'templates' | 'curriculum' | 'versions'>('editor');
+export function RpmBuilderView({
+  onOpenWordStudio,
+}: {
+  onOpenWordStudio?: () => void;
+} = {}) {
+  const [tab, setTab] = useState<'editor' | 'calendar' | 'lkm' | 'explorer' | 'templates' | 'curriculum' | 'versions'>('editor');
   const [rpms, setRpms] = useState<RpmDocumentItem[]>([]);
   const [calendars, setCalendars] = useState<AcademicCalendarItemDto[]>([]);
   const [activeCalendarSlot, setActiveCalendarSlot] = useState<{ calendarId: string; slotId: string } | null>(null);
@@ -497,9 +503,11 @@ export function RpmBuilderView() {
 
   useEffect(() => {
     const requestedTab = window.sessionStorage.getItem('uussrir_rpm_tab');
-    if (requestedTab === 'calendar' || requestedTab === 'word' || requestedTab === 'lkm') {
+    if (requestedTab === 'calendar' || requestedTab === 'lkm') {
       window.sessionStorage.removeItem('uussrir_rpm_tab');
       setTab(requestedTab);
+    } else if (requestedTab) {
+      window.sessionStorage.removeItem('uussrir_rpm_tab');
     }
     void loadAll();
   }, []);
@@ -1376,6 +1384,37 @@ export function RpmBuilderView() {
     }
   };
 
+  const openCurrentInWordStudio = (lkmOnly = false) => {
+    const html =
+      !lkmOnly && content.richDocumentHtml?.trim()
+        ? content.richDocumentHtml
+        : buildWordHtmlFromStructuredRpm({
+            rpmTitle: title,
+            subject: 'Bahasa Inggris',
+            gradeLevel,
+            semester,
+            content: builtContent,
+            lkmOnly,
+          });
+    const docTitle = lkmOnly
+      ? builtContent.worksheet?.title || `LKM - ${content.topic || title}`
+      : title;
+    window.sessionStorage.setItem(
+      'uussrir_word_handoff',
+      JSON.stringify({
+        rpmId: selectedRpmId,
+        title: docTitle,
+        html,
+        category: lkmOnly ? 'lkm' : 'rpm',
+      })
+    );
+    if (onOpenWordStudio) {
+      onOpenWordStudio();
+    } else {
+      setNotice('Gunakan menu Dokumen Word di sebelah kiri untuk mengedit naskah ini.');
+    }
+  };
+
   const activeSecondaryLabel =
     tab === 'explorer'
       ? `Daftar & Folder RPM (${rpms.length})`
@@ -1392,9 +1431,11 @@ export function RpmBuilderView() {
       <div className="space-y-1.5 border-b border-[#E2D9C8]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <h1 className="font-display text-xl font-bold text-[#0D3B66]">
-              Perangkat Pembelajaran
-            </h1>
+            <SplitText
+              as="h1"
+              text="Perangkat Pembelajaran"
+              className="block font-display text-xl font-bold text-[#0D3B66]"
+            />
           </div>
 
           <div className="relative shrink-0">
@@ -1511,33 +1552,6 @@ export function RpmBuilderView() {
           </button>
           <button
             type="button"
-            title="Pengolah Kata (Mode Word)"
-            onClick={() => {
-              if (!content.richDocumentHtml?.trim()) {
-                const seedHtml = buildWordHtmlFromStructuredRpm({
-                  rpmTitle: title,
-                  subject: 'Bahasa Inggris',
-                  gradeLevel,
-                  semester,
-                  content: builtContent,
-                });
-                setContent((p) => ({ ...p, editorMode: 'word_processor', richDocumentHtml: seedHtml }));
-              }
-              setTab('word');
-              setShowMoreTabs(false);
-            }}
-            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs font-semibold transition-colors ${
-              tab === 'word'
-                ? 'border-[#0D3B66] text-[#0D3B66]'
-                : 'border-transparent text-[#7A5A12] hover:text-[#0D3B66]'
-            }`}
-          >
-            <Pencil className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden @3xl:inline">Pengolah Kata (Mode Word)</span>
-            <span className="@3xl:hidden">Mode Word</span>
-          </button>
-          <button
-            type="button"
             title="LKM (Lembar Kerja)"
             onClick={() => {
               setTab('lkm');
@@ -1557,28 +1571,7 @@ export function RpmBuilderView() {
         </nav>
       </div>
 
-      {offlineMode && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C79A3A]/50 bg-[#FEF6E2] px-4 py-2.5 text-xs text-[#7A5A12]">
-          <span>
-            Sedang memakai Mode Contoh Lokal karena sesi server belum aktif. Masuk ulang agar perubahan dan ekspor PDF/Word tersimpan ke server.
-          </span>
-          <div className="flex shrink-0 items-center gap-2">
-            <a
-              href="/login"
-              className="rounded-lg bg-[#0D3B66] px-3 py-1 font-semibold text-white hover:bg-[#092B4C]"
-            >
-              Masuk ke Akun Guru
-            </a>
-            <button
-              type="button"
-              onClick={() => void loadAll()}
-              className="cursor-pointer rounded-lg border border-[#C79A3A] bg-white px-3 py-1 font-semibold text-[#7A5A12] hover:bg-[#F6E8D2]"
-            >
-              Coba Sambung Ulang
-            </button>
-          </div>
-        </div>
-      )}
+      {offlineMode && <OfflineReconnectBanner onRetry={() => void loadAll()} />}
 
       {notice && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[#5F8F72]/40 bg-[#EFF7F1] px-4 py-2 text-xs font-medium text-[#2F5B40]">
@@ -1623,7 +1616,7 @@ export function RpmBuilderView() {
                   }}
                   className="w-full min-w-0 flex-1 truncate rounded-xl border border-[#C4B7A0] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#0D3B66]"
                 >
-                  <option value="__new__">+ Buat RPM Baru</option>
+                  <option value="__new__">-- Pilih RPM Tersimpan --</option>
                   {rpms.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.title} (Salinan {r.currentVersionNumber})
@@ -2403,6 +2396,16 @@ export function RpmBuilderView() {
                 ) : (
                   <span className="text-[11px] text-[#6E7A8A]">Simpan RPM saat tersambung ke server untuk mengunduh PDF atau Word.</span>
                 )}
+                {onOpenWordStudio && (
+                  <button
+                    type="button"
+                    onClick={() => openCurrentInWordStudio(false)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#0D3B66]/35 bg-white px-3 py-1.5 text-xs font-semibold text-[#0D3B66] hover:bg-[#FAF8F5]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Buka di Dokumen Word</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2681,58 +2684,7 @@ export function RpmBuilderView() {
                 }),
             });
           }}
-          onOpenInWordMode={() => {
-            const lkmHtml = buildWordHtmlFromStructuredRpm({
-              rpmTitle: title,
-              subject: 'Bahasa Inggris',
-              gradeLevel,
-              semester,
-              content: builtContent,
-              lkmOnly: true,
-            });
-            setContent((prev) => ({
-              ...prev,
-              editorMode: 'word_processor',
-              richDocumentHtml: lkmHtml,
-            }));
-            setTab('word');
-            setNotice('LKM dimuat ke Pengolah Kata (Mode Word) siap diedit bebas.');
-          }}
-          onNotice={(msg) => {
-            setErrorMsg(null);
-            setNotice(msg);
-          }}
-          onError={(msg) => setErrorMsg(msg)}
-        />
-      )}
-
-      {tab === 'word' && (
-        <WordProcessorEditor
-          rpmId={selectedRpmId}
-          rpmTitle={title}
-          subject="Bahasa Inggris"
-          gradeLevel={gradeLevel}
-          semester={semester}
-          content={builtContent}
-          offlineMode={offlineMode}
-          onChangeTitle={setTitle}
-          onChangeRichDoc={(html, richMeta) =>
-            setContent((prev) => ({
-              ...prev,
-              editorMode: 'word_processor',
-              richDocumentHtml: html,
-              richDocumentMeta: richMeta,
-            }))
-          }
-          onToggleLetterhead={(val) => setContent((prev) => ({ ...prev, includeLetterhead: val }))}
-          onSaveWordDocument={async (html, richMeta) => {
-            await saveRpmInternal({
-              ...builtContent,
-              editorMode: 'word_processor',
-              richDocumentHtml: html,
-              richDocumentMeta: richMeta,
-            });
-          }}
+          onOpenInWordMode={() => openCurrentInWordStudio(true)}
           onNotice={(msg) => {
             setErrorMsg(null);
             setNotice(msg);

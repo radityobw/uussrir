@@ -13,6 +13,7 @@ import {
   hashPassword,
   hashToken,
   LoginSchema,
+  signSessionToken,
   UploadInitSchema,
   verifyPassword,
   verifyTotpToken,
@@ -35,6 +36,7 @@ import {
   requireOwnerRole,
   requireSession,
   SESSION_COOKIE_NAME,
+  type StatelessSessionContext,
 } from './routes/http.js';
 import { createInMemoryWorkspaceStore } from './store/memory-store.js';
 import {
@@ -81,7 +83,40 @@ function withWorkspaceStore(authOrFull: AuthStore | WorkspaceStore): WorkspaceSt
 
 export function createApp(deps: AppDependencies) {
   const app = new Hono();
-  const store = withWorkspaceStore(deps.store);
+  const statelessSessionCtx: StatelessSessionContext = {
+    authSecret: deps.env.AUTH_SECRET,
+    storeDriver: deps.env.STORE_DRIVER,
+    revokedTokenHashes: new Set<string>(),
+    revokedBeforeByUser: new Map<string, { cutoffMs: number; keepTokenHash?: string }>(),
+  };
+
+  const baseStore = withWorkspaceStore(deps.store);
+  const origDeleteSession = baseStore.deleteSessionByTokenHash.bind(baseStore);
+  const origDeleteSessionsForUser = baseStore.deleteSessionsForUser?.bind(baseStore);
+  const store: WorkspaceStore = {
+    ...baseStore,
+    async deleteSessionByTokenHash(tokenHash: string) {
+      statelessSessionCtx.revokedTokenHashes.add(tokenHash);
+      await origDeleteSession(tokenHash);
+    },
+    ...(origDeleteSessionsForUser
+      ? {
+          async deleteSessionsForUser(userId: string, keepTokenHash?: string) {
+            statelessSessionCtx.revokedBeforeByUser.set(userId, {
+              cutoffMs: Date.now(),
+              keepTokenHash,
+            });
+            await origDeleteSessionsForUser(userId, keepTokenHash);
+          },
+        }
+      : {}),
+  };
+
+  app.use('*', async (c, next) => {
+    (c as unknown as { set: (key: string, val: unknown) => void }).set('statelessSessionCtx', statelessSessionCtx);
+    await next();
+  });
+
   const embeddings = deps.adapters.embeddings ?? new LocalHashEmbeddingAdapter(deps.env.EMBEDDING_DIMS);
   const allowedOriginUrl = new URL(deps.env.APP_BASE_URL);
   const allowedOrigins = new Set<string>([allowedOriginUrl.origin]);
@@ -220,8 +255,23 @@ export function createApp(deps: AppDependencies) {
       }
     }
 
-    const rawToken = generateOpaqueToken(32);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const nowMs = Date.now();
+    const expiresAt = new Date(nowMs + 7 * 24 * 60 * 60 * 1000);
+    const rawToken =
+      deps.env.STORE_DRIVER === 'memory'
+        ? signSessionToken(
+            {
+              uid: user.id,
+              wid: user.workspaceId,
+              uname: user.username,
+              role: user.role,
+              mfa: user.mfaEnabled,
+              iat: nowMs,
+              exp: expiresAt.getTime(),
+            },
+            deps.env.AUTH_SECRET
+          )
+        : generateOpaqueToken(32);
     await store.createSession({
       userId: user.id,
       workspaceId: user.workspaceId,

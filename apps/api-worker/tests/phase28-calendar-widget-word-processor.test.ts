@@ -284,7 +284,10 @@ describe('Phase 28 Gate: Google Calendar Interactive Widget & Microsoft Word-Sty
     expect(wordSrc).toContain('Impor File Word (.docx)');
 
     const rpmSrc = fs.readFileSync(path.join(repoRoot, 'apps/web/src/components/RpmBuilderView.tsx'), 'utf8');
-    expect(rpmSrc).toContain('Pengolah Kata (Mode Word)');
-    expect(rpmSrc).toContain('<WordProcessorEditor');
+    expect(rpmSrc).toContain('Buka di Dokumen Word');
+    expect(rpmSrc).toContain('uussrir_word_handoff');
+
+    const wordWorkspaceSrc = fs.readFileSync(path.join(repoRoot, 'apps/web/src/components/WordWorkspaceView.tsx'), 'utf8');
+    expect(wordWorkspaceSrc).toContain('<WordProcessorEditor');
   });
 });

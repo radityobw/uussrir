@@ -39,6 +39,7 @@ import {
 import { generateQrMatrix } from '../lib/qr-svg';
 import { detectRuntimeShell, getRuntimeShellLabel } from '../lib/secure-storage';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
+import { SplitText } from './MotionMicro';
 
 export function translateAuditAction(action: string): string {
   switch (action) {
@@ -567,7 +568,11 @@ export function AccountSettingsView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Pengaturan Akun &amp; Keamanan</h1>
+          <SplitText
+            as="h1"
+            text="Pengaturan Akun & Keamanan"
+            className="block font-display text-2xl font-bold text-[#0D3B66]"
+          />
           <p className="mt-1 text-sm text-[#4B586B]">
             Atur kata sandi, keamanan masuk 2 langkah, catatan offline, dan riwayat aktivitas akun Ibu Uus.
           </p>

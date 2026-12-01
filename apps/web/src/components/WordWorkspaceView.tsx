@@ -39,6 +39,8 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { WordProcessorEditor } from './WordProcessorEditor';
+import { SplitText } from './MotionMicro';
+import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { useEscapeKey } from '../lib/useEscapeKey';
 
 type WordDocCategory = 'rpm' | 'lkm' | 'handout' | 'letter' | 'exam_sheet' | 'general';
@@ -265,6 +267,43 @@ export function WordWorkspaceView() {
       setClasses(clsList);
       setFolders(folderList);
       if (clsList[0] && !shareClassId) setShareClassId(clsList[0].id);
+
+      const handoffRaw = window.sessionStorage.getItem('uussrir_word_handoff');
+      if (handoffRaw) {
+        window.sessionStorage.removeItem('uussrir_word_handoff');
+        try {
+          const handoff = JSON.parse(handoffRaw) as {
+            rpmId?: string | null;
+            title?: string;
+            html?: string;
+            category?: WordDocCategory;
+          };
+          const matchedDoc = handoff.rpmId ? rpmList.find((d) => d.id === handoff.rpmId) : null;
+          if (matchedDoc && handoff.category !== 'lkm') {
+            applyDocToStudio({
+              ...matchedDoc,
+              content: {
+                ...matchedDoc.content,
+                editorMode: 'word_processor',
+                richDocumentHtml: matchedDoc.content.richDocumentHtml?.trim()
+                  ? matchedDoc.content.richDocumentHtml
+                  : handoff.html ?? '',
+              },
+            });
+          } else {
+            const cat: WordDocCategory = handoff.category === 'lkm' ? 'lkm' : 'rpm';
+            setSelectedId(cat === 'lkm' ? null : (handoff.rpmId ?? null));
+            setTitle(handoff.title || 'Dokumen Baru Bahasa Inggris');
+            setActiveCategory(cat);
+            setContent(createWordStarterContent(cat, handoff.html ?? ''));
+          }
+          setNotice('Naskah dimuat ke Dokumen Word dan siap diedit bebas.');
+          return;
+        } catch {
+          // Ignore malformed handoff payload
+        }
+      }
+
       if (selectDefault || !selectedId) {
         const preferred =
           rpmList.find((d) => d.content.editorMode === 'word_processor' && getDocCategory(d) !== 'rpm') ??
@@ -274,6 +313,25 @@ export function WordWorkspaceView() {
       }
     } catch (err) {
       setOfflineMode(true);
+      const handoffRaw = window.sessionStorage.getItem('uussrir_word_handoff');
+      if (handoffRaw) {
+        window.sessionStorage.removeItem('uussrir_word_handoff');
+        try {
+          const handoff = JSON.parse(handoffRaw) as {
+            rpmId?: string | null;
+            title?: string;
+            html?: string;
+            category?: WordDocCategory;
+          };
+          const cat: WordDocCategory = handoff.category === 'lkm' ? 'lkm' : 'rpm';
+          setSelectedId(cat === 'lkm' ? null : (handoff.rpmId ?? null));
+          setTitle(handoff.title || 'Dokumen Baru Bahasa Inggris');
+          setActiveCategory(cat);
+          setContent(createWordStarterContent(cat, handoff.html ?? ''));
+        } catch {
+          // Ignore malformed handoff payload
+        }
+      }
       setNotice(
         err instanceof Error
           ? `Mode contoh lokal aktif (${err.message}). Dokumen tetap dapat ditulis, diedit, dan dicetak.`
@@ -631,9 +689,11 @@ export function WordWorkspaceView() {
           <div className="flex min-w-0 items-center gap-2">
             <FileText className="h-5 w-5 shrink-0 text-[#0D3B66]" />
             <div className="min-w-0">
-              <h1 className="font-display truncate text-xl font-bold text-[#0D3B66]">
-                Dokumen Word (Semua Jenis Naskah)
-              </h1>
+              <SplitText
+                as="h1"
+                text="Dokumen Word"
+                className="block font-display truncate text-xl font-bold text-[#0D3B66]"
+              />
             </div>
           </div>
 
@@ -722,14 +782,10 @@ export function WordWorkspaceView() {
             </select>
             {selectedDoc && (
               <div className="flex items-center gap-1.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setShowExplorer(true)}
-                  className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#E2D9C8] bg-[#FAF8F5] px-2.5 py-0.5 font-medium text-[#4B586B] hover:text-[#0D3B66]"
-                >
+                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#E2D9C8] bg-[#FAF8F5] px-2.5 py-0.5 font-medium text-[#4B586B]">
                   <Folder className="h-3 w-3 shrink-0 text-[#C79A3A]" />
                   <span>{getFolderPathLabel(selectedDoc.folderId, folders, 'Semua Dokumen Word')}</span>
-                </button>
+                </span>
                 <button
                   type="button"
                   onClick={() => setMoveDocTarget(selectedDoc)}
@@ -744,28 +800,7 @@ export function WordWorkspaceView() {
         </div>
       </div>
 
-      {offlineMode && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C79A3A]/50 bg-[#FEF6E2] px-4 py-2.5 text-xs text-[#7A5A12]">
-          <span>
-            Sedang memakai Mode Contoh Lokal karena sesi server belum aktif. Masuk ulang agar dokumen tersimpan ke server dan dapat diekspor ke PDF/Word.
-          </span>
-          <div className="flex shrink-0 items-center gap-2">
-            <a
-              href="/login"
-              className="rounded-lg bg-[#0D3B66] px-3 py-1 font-semibold text-white hover:bg-[#092B4C]"
-            >
-              Masuk ke Akun Guru
-            </a>
-            <button
-              type="button"
-              onClick={() => void reloadDocs(false)}
-              className="cursor-pointer rounded-lg border border-[#C79A3A] bg-white px-3 py-1 font-semibold text-[#7A5A12] hover:bg-[#F6E8D2]"
-            >
-              Coba Sambung Ulang
-            </button>
-          </div>
-        </div>
-      )}
+      {offlineMode && <OfflineReconnectBanner onRetry={() => void reloadDocs(false)} />}
 
       {notice && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[#5F8F72]/40 bg-[#EFF7F1] px-4 py-2 text-xs font-medium text-[#2F5B40]">

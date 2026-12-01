@@ -3,6 +3,7 @@ import Lenis from 'lenis';
 import {
   ArrowDown,
   ArrowUpRight,
+  ChevronDown,
   Globe,
   Lock,
   ShieldCheck,
@@ -10,6 +11,20 @@ import {
 } from 'lucide-react';
 import { PORTFOLIO_COPY, type Locale } from './data/content';
 import { useScrollReveal } from './hooks/useScrollReveal';
+import { useSmoothSectionSnap } from './hooks/useSmoothSectionSnap';
+import {
+  BorderGlow,
+  CountUp,
+  Magnet,
+  RotatingText,
+  ScrollReveal,
+  ShinyText,
+  SplitText,
+  SpotlightCard,
+  VariableProximity,
+} from './components/ReactBitsMotion';
+import { CardNav, type CardNavGroup } from './components/CardNav';
+import { ScrollStack } from './components/ScrollStack';
 
 const Logo3DStage = lazy(() => import('./components/Logo3DStage'));
 
@@ -20,6 +35,9 @@ function getWorkspaceUrl(path: string): string {
     const { hostname, protocol } = window.location;
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return `${protocol}//${hostname}:5174${path}`;
+    }
+    if (hostname === 'stg.uussrir.my.id') {
+      return `https://stg-app.uussrir.my.id${path}`;
     }
   }
   return `https://app.uussrir.my.id${path}`;
@@ -32,6 +50,9 @@ function getApiBaseUrl(): string {
     const { hostname, protocol } = window.location;
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return `${protocol}//${hostname}:8080`;
+    }
+    if (hostname === 'stg.uussrir.my.id') {
+      return 'https://stg-app.uussrir.my.id';
     }
   }
   return 'https://app.uussrir.my.id';
@@ -77,8 +98,10 @@ export default function App() {
   const redirectPath = getRedirectTargetPath();
   const [locale, setLocale] = useState<Locale>('id');
   const [activeChapter, setActiveChapter] = useState(0);
+  const [activeSectionId, setActiveSectionId] = useState('chapter-1');
   const [inStory, setInStory] = useState(true);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [cardNavOpen, setCardNavOpen] = useState(false);
   const [livePublicMaterials, setLivePublicMaterials] = useState<LivePublicMaterialRecord[]>([]);
   const [activePublicMaterial, setActivePublicMaterial] = useState<PublicMaterialItem | null>(null);
   const [privacyPage, setPrivacyPage] = useState(() =>
@@ -242,16 +265,25 @@ export default function App() {
   useEffect(() => {
     const lenis = lenisRef.current;
     if (!lenis) return;
-    if (privacyOpen || activePublicMaterial) {
+    if (privacyOpen || activePublicMaterial || cardNavOpen) {
       lenis.stop();
     } else {
       lenis.start();
     }
-  }, [privacyOpen, activePublicMaterial]);
+  }, [privacyOpen, activePublicMaterial, cardNavOpen]);
 
   useScrollReveal({
     enabled: !reducedMotion && !redirectPath && !privacyPage,
     refreshKey: `${locale}-${livePublicMaterials.length}-${privacyPage ? 1 : 0}`,
+  });
+
+  const { glideToElement } = useSmoothSectionSnap({
+    lenisRef,
+    enabled: !reducedMotion && !redirectPath && !privacyPage,
+    paused: privacyOpen || Boolean(activePublicMaterial) || cardNavOpen,
+    onActiveSectionChange: (sectionId) => {
+      setActiveSectionId(sectionId);
+    },
   });
 
   const openPrivacyRoute = () => {
@@ -296,7 +328,12 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10 text-[#1A2433]">
         <div className="w-full max-w-md border border-[#E2D9C8] bg-[#FFFFFF] p-7 text-center">
           <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="mx-auto h-11 w-11 object-contain" />
-          <h1 className="mt-3 font-display text-xl font-bold text-[#0D3B66]">Mengalihkan ke Ruang Belajar Ibu Uus...</h1>
+          <SplitText
+            as="h1"
+            immediate
+            text="Mengalihkan ke Ruang Belajar Ibu Uus..."
+            className="mt-3 block font-display text-xl font-bold text-[#0D3B66]"
+          />
           <p className="mt-2 text-xs leading-relaxed text-[#4B586B]">
             Anda sedang diarahkan menuju halaman tujuan di aplikasi ruang belajar SMP Negeri 4 Kota Serang.
           </p>
@@ -329,7 +366,12 @@ export default function App() {
             <div className="flex items-center gap-3">
               <ShieldCheck className="h-6 w-6 shrink-0 text-[#5F8F72]" />
               <div>
-                <h1 className="font-display text-2xl font-bold text-[#0D3B66]">{t.privacyModal.title}</h1>
+                <SplitText
+                  as="h1"
+                  immediate
+                  text={t.privacyModal.title}
+                  className="block font-display text-2xl font-bold text-[#0D3B66]"
+                />
                 <p className="text-xs font-semibold text-[#3B664C]">{t.privacyModal.subtitle}</p>
               </div>
             </div>
@@ -367,18 +409,40 @@ export default function App() {
   }
 
   const scrollToElement = (id: string) => {
-    const target = document.getElementById(id);
-    if (!target) return;
-    if (lenisRef.current) {
-      lenisRef.current.scrollTo(target, {
-        offset: -64,
-        duration: 1.2,
-        easing: (x) => Math.min(1, 1.001 - Math.pow(2, -10 * x)),
-      });
-    } else {
-      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
-    }
+    setCardNavOpen(false);
+    glideToElement(id, 760);
   };
+
+  const cardNavGroups: CardNavGroup[] = [
+    {
+      title: locale === 'id' ? 'Profil & Cerita' : 'Profile & Practice',
+      subtitle: locale === 'id' ? 'Perjalanan mengajar sejak 2000 di SMPN 4 Kota Serang.' : 'Teaching experience since 2000 at SMPN 4 Kota Serang.',
+      tone: 'cream',
+      links: [
+        { label: t.nav.philosophy, sectionId: 'chapter-2' },
+        { label: t.nav.profile, sectionId: 'educator-profile' },
+      ],
+    },
+    {
+      title: locale === 'id' ? 'Sumber Belajar' : 'Study Resources',
+      subtitle: locale === 'id' ? 'Bahan ajar terbuka dan struktur kerja guru.' : 'Open study handouts and teaching structure.',
+      tone: 'sage',
+      links: [
+        { label: t.nav.materials, sectionId: 'open-materials' },
+        { label: t.nav.workspace, sectionId: 'workspace-overview' },
+      ],
+    },
+    {
+      title: locale === 'id' ? 'Akses Portal' : 'Portal Access',
+      subtitle: locale === 'id' ? 'Masuk ke Ruang Guru, Portal Siswa, atau Kuis Live.' : 'Sign in to Teacher Workspace, Student Portal, or Live Quiz.',
+      tone: 'navy',
+      links: [
+        { label: t.finalCta.enterWorkspace, href: getWorkspaceUrl('/login') },
+        { label: t.finalCta.joinClass, href: getWorkspaceUrl('/join') },
+        { label: t.nav.privacy, action: 'privacy' },
+      ],
+    },
+  ];
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1A2433] selection:bg-[#0D3B66] selection:text-white">
@@ -452,6 +516,20 @@ export default function App() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
+              onClick={() => setCardNavOpen((v) => !v)}
+              aria-expanded={cardNavOpen}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                cardNavOpen
+                  ? 'border-[#0D3B66] bg-[#EBF3FA] text-[#0D3B66]'
+                  : 'border-[#E2D9C8] bg-white text-[#0D3B66] hover:bg-[#F2EDE4]'
+              }`}
+            >
+              <span>{cardNavOpen ? t.nav.closeLabel : t.nav.menuLabel}</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${cardNavOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setLocale((prev) => (prev === 'id' ? 'en' : 'id'))}
               aria-label="Toggle language"
               className="flex cursor-pointer items-center gap-1 rounded-md border border-[#E2D9C8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0D3B66] transition-colors hover:bg-[#F2EDE4]"
@@ -459,13 +537,6 @@ export default function App() {
               <Globe className="h-3.5 w-3.5" />
               <span>{locale.toUpperCase()}</span>
             </button>
-
-            <a
-              href={getWorkspaceUrl('/join')}
-              className="hidden rounded-md border border-[#C4B7A0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0D3B66] transition-colors hover:bg-[#F2EDE4] sm:inline-flex"
-            >
-              {t.nav.joinRoom}
-            </a>
 
             <a
               href={getWorkspaceUrl('/login')}
@@ -487,17 +558,25 @@ export default function App() {
         </div>
       </header>
 
+      <CardNav
+        open={cardNavOpen}
+        onClose={() => setCardNavOpen(false)}
+        groups={cardNavGroups}
+        onNavigateSection={scrollToElement}
+        onOpenPrivacy={openPrivacyRoute}
+      />
+
       {/* 3D Scroll Storytelling Region (True Dedicated Split Stage: Zero Canvas-Text Overlap) */}
       <div id="top" ref={storyContainerRef} className="relative bg-[#FAF8F5] pt-14 lg:pt-16">
         {/* Minimal Right Margin Chapter Index */}
         <aside
           aria-label="Chapter Progress"
-          className={`fixed right-5 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-end gap-3.5 transition-opacity duration-300 xl:flex ${
+          className={`fixed right-5 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-end gap-3 transition-opacity duration-300 xl:flex ${
             inStory ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
           {t.chapters.map((ch, idx) => {
-            const active = activeChapter === idx;
+            const active = activeSectionId === ch.id || (inStory && activeChapter === idx);
             return (
               <button
                 key={ch.id}
@@ -508,6 +587,15 @@ export default function App() {
                 className="group flex cursor-pointer items-center gap-2 py-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D3B66]"
               >
                 <span
+                  className={`text-[11px] font-medium transition-all duration-200 ${
+                    active
+                      ? 'translate-x-0 text-[#0D3B66] opacity-90'
+                      : 'translate-x-1 text-[#4B586B] opacity-0 group-hover:translate-x-0 group-hover:opacity-85'
+                  }`}
+                >
+                  {ch.label}
+                </span>
+                <span
                   className={`font-mono-code text-[11px] transition-colors ${
                     active ? 'font-bold text-[#0D3B66]' : 'text-[#6E7A8A]/75 group-hover:text-[#0D3B66]'
                   }`}
@@ -515,7 +603,7 @@ export default function App() {
                   {ch.num}
                 </span>
                 <span
-                  className={`block h-[1.5px] transition-all ${
+                  className={`block h-[1.5px] transition-all duration-200 ${
                     active ? 'w-7 bg-[#0D3B66]' : 'w-3 bg-[#C4B7A0] group-hover:w-5 group-hover:bg-[#0D3B66]'
                   }`}
                 />
@@ -541,7 +629,7 @@ export default function App() {
             {/* CHAPTER 1: HERO */}
             <section
               id="chapter-1"
-              className="flex min-h-[70vh] items-center py-12 lg:min-h-[calc(100vh-4rem)] lg:py-16"
+              className="snap-section flex min-h-[70vh] items-center py-12 lg:min-h-[calc(100vh-4rem)] lg:py-16"
             >
               <div className="w-full max-w-lg">
                 <div
@@ -552,17 +640,18 @@ export default function App() {
                     className="hero-rule-in h-[1.5px] w-7 bg-[#C79A3A]"
                     style={{ '--reveal-delay': '40ms' } as CSSProperties}
                   />
-                  <span className="text-xs font-semibold tracking-[0.12em] text-[#7A5A12] uppercase">
-                    {t.hero.badge}
-                  </span>
+                  <ShinyText
+                    text={t.hero.badge}
+                    className="text-xs font-semibold tracking-[0.12em] uppercase"
+                  />
                 </div>
 
-                <h1
-                  className="font-display hero-in mt-4 text-4xl font-bold leading-[1.12] tracking-tight text-[#0D3B66] sm:text-5xl"
-                  style={{ '--reveal-delay': '130ms' } as CSSProperties}
-                >
-                  {t.hero.name}
-                </h1>
+                <SplitText
+                  as="h1"
+                  immediate
+                  text={t.hero.name}
+                  className="font-display hero-in mt-4 block text-4xl font-bold leading-[1.12] tracking-tight text-[#0D3B66] sm:text-5xl"
+                />
 
                 <div
                   className="hero-in mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-[#4B586B]"
@@ -573,25 +662,38 @@ export default function App() {
                   <span>{t.hero.school}</span>
                 </div>
 
-                <p
-                  className="hero-in mt-5 text-base leading-relaxed text-[#2F3B4C]"
-                  style={{ '--reveal-delay': '270ms' } as CSSProperties}
+                <div
+                  className="hero-in mt-3 inline-flex flex-wrap items-center gap-2 rounded-md border border-[#E2D9C8] bg-white px-3 py-1.5 text-xs"
+                  style={{ '--reveal-delay': '240ms' } as CSSProperties}
                 >
-                  {t.hero.lead}
-                </p>
+                  <span className="font-mono-code font-bold text-[#7A5A12]">
+                    {locale === 'id' ? 'Fokus:' : 'Focus:'}
+                  </span>
+                  <RotatingText
+                    texts={t.hero.rotatingPillars}
+                    className="font-semibold text-[#0D3B66]"
+                  />
+                </div>
+
+                <ScrollReveal
+                  text={t.hero.lead}
+                  className="hero-in mt-5 text-base leading-relaxed text-[#2F3B4C]"
+                />
 
                 <div
                   className="hero-in mt-7 flex flex-wrap items-center gap-5"
                   style={{ '--reveal-delay': '340ms' } as CSSProperties}
                 >
-                  <button
-                    type="button"
-                    onClick={() => scrollToElement('chapter-2')}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#0D3B66] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
-                  >
-                    <span>{t.hero.primaryCta}</span>
-                    <ArrowDown className="h-4 w-4" />
-                  </button>
+                  <Magnet>
+                    <button
+                      type="button"
+                      onClick={() => scrollToElement('chapter-2')}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#0D3B66] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
+                    >
+                      <span>{t.hero.primaryCta}</span>
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                  </Magnet>
                   <a
                     href={getWorkspaceUrl('/join')}
                     className="inline-flex items-center gap-1.5 border-b border-[#0D3B66]/45 pb-0.5 text-sm font-semibold text-[#0D3B66] transition-colors hover:border-[#0D3B66]"
@@ -608,7 +710,7 @@ export default function App() {
               <section
                 key={ch.id}
                 id={ch.id}
-                className="flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
+                className="snap-section flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
               >
                 <article data-reveal="up" className="w-full max-w-lg">
                   <div className="flex items-center gap-3 border-b border-[#E2D9C8] pb-3">
@@ -616,16 +718,22 @@ export default function App() {
                       {ch.num}
                     </span>
                     <span className="h-3 w-px bg-[#C4B7A0]" />
-                    <span className="text-xs font-semibold tracking-[0.1em] text-[#4B586B] uppercase">
-                      {ch.tag}
-                    </span>
+                    <ShinyText
+                      text={ch.tag}
+                      className="text-xs font-semibold tracking-[0.1em] uppercase"
+                    />
                   </div>
 
-                  <h2 className="font-display mt-4 text-2xl font-bold leading-snug text-[#0D3B66] sm:text-4xl">
-                    {ch.title}
-                  </h2>
+                  <SplitText
+                    as="h2"
+                    text={ch.title}
+                    className="font-display mt-4 block text-2xl font-bold leading-snug text-[#0D3B66] sm:text-4xl"
+                  />
                   <p className="mt-1.5 text-sm font-medium text-[#7A5A12]">{ch.subtitle}</p>
-                  <p className="mt-4 text-base leading-relaxed text-[#2F3B4C]">{ch.description}</p>
+                  <ScrollReveal
+                    text={ch.description}
+                    className="mt-4 text-base leading-relaxed text-[#2F3B4C]"
+                  />
 
                   <ul className="mt-6 divide-y divide-[#E6DEC8] border-y border-[#E6DEC8]">
                     {ch.highlights.map((item, idx) => (
@@ -646,44 +754,44 @@ export default function App() {
             {/* CHAPTER 5: Unified Emblem Beside Direct Workspace CTA */}
             <section
               id="chapter-5"
-              className="flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
+              className="snap-section flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
             >
-              <div
-                data-reveal="up"
-                className="w-full max-w-xl border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-7 sm:p-9"
-              >
-                <p className="font-mono-code text-xs font-bold tracking-[0.14em] text-[#7A5A12] uppercase">
-                  {t.finalCta.eyebrow}
-                </p>
-                <h2 className="font-display mt-2 text-2xl font-bold text-[#0D3B66] sm:text-3xl">
-                  {t.finalCta.heading}
-                </h2>
-                <p className="mt-3 text-sm leading-relaxed text-[#4B586B] sm:text-base">
-                  {t.finalCta.desc}
-                </p>
+              <BorderGlow className="w-full max-w-xl">
+                <SpotlightCard
+                  data-reveal="up"
+                  className="w-full border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-7 sm:p-9"
+                >
+                  <p className="font-mono-code text-xs font-bold tracking-[0.14em] uppercase">
+                    <ShinyText text={t.finalCta.eyebrow} />
+                  </p>
+                  <SplitText
+                    as="h2"
+                    text={t.finalCta.heading}
+                    className="font-display mt-2 block text-2xl font-bold text-[#0D3B66] sm:text-3xl"
+                  />
+                  <p className="mt-3 text-sm leading-relaxed text-[#4B586B] sm:text-base">
+                    {t.finalCta.desc}
+                  </p>
 
-                <div className="mt-7 flex flex-wrap items-center gap-3">
-                  <a
-                    href={getWorkspaceUrl('/teacher/dashboard')}
-                    className="inline-flex items-center gap-2 rounded-md bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
-                  >
-                    <span>{t.finalCta.enterTeacher}</span>
-                    <ArrowUpRight className="h-4 w-4" />
-                  </a>
-                  <a
-                    href={getWorkspaceUrl('/join')}
-                    className="inline-flex items-center gap-2 rounded-md bg-[#D65A71] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                  >
-                    <span>{t.finalCta.joinClass}</span>
-                  </a>
-                  <a
-                    href={getWorkspaceUrl('/student/dashboard')}
-                    className="inline-flex items-center gap-2 rounded-md border border-[#5F8F72] bg-white px-5 py-2.5 text-sm font-semibold text-[#2B593F] transition-colors hover:bg-[#EAF4EE]"
-                  >
-                    <span>{t.finalCta.studentPortal}</span>
-                  </a>
-                </div>
-              </div>
+                  <div className="mt-7 flex flex-wrap items-center gap-3">
+                    <Magnet>
+                      <a
+                        href={getWorkspaceUrl('/login')}
+                        className="inline-flex items-center gap-2 rounded-md bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
+                      >
+                        <span>{t.finalCta.enterWorkspace}</span>
+                        <ArrowUpRight className="h-4 w-4" />
+                      </a>
+                    </Magnet>
+                    <a
+                      href={getWorkspaceUrl('/join')}
+                      className="inline-flex items-center gap-2 rounded-md bg-[#D65A71] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                    >
+                      <span>{t.finalCta.joinClass}</span>
+                    </a>
+                  </div>
+                </SpotlightCard>
+              </BorderGlow>
             </section>
           </div>
         </div>
@@ -692,18 +800,34 @@ export default function App() {
       {/* SOLID LOWER SECTIONS */}
       <main className="relative z-30 border-t border-[#E2D9C8] bg-[#FFFFFF]">
         {/* Educator Background Ledger */}
-        <section id="educator-profile" className="border-b border-[#E2D9C8] bg-[#FAF8F5] py-20">
+        <section id="educator-profile" className="snap-section border-b border-[#E2D9C8] bg-[#FAF8F5] py-20">
           <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-12">
             <div data-reveal="up" className="lg:col-span-5">
-              <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#7A5A12]">
-                {t.profileSection.eyebrow}
+              <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
+                <ShinyText text={t.profileSection.eyebrow} />
               </p>
-              <h2 className="font-display mt-2 text-3xl font-bold leading-snug text-[#0D3B66]">
-                {t.profileSection.heading}
-              </h2>
-              <p className="mt-4 text-base leading-relaxed text-[#4B586B]">
-                {t.profileSection.bio}
-              </p>
+              <SplitText
+                as="h2"
+                text={t.profileSection.heading}
+                className="font-display mt-2 block text-3xl font-bold leading-snug text-[#0D3B66]"
+              />
+              <VariableProximity
+                text={t.profileSection.bio}
+                className="mt-4 text-base leading-relaxed text-[#4B586B]"
+              />
+
+              <div className="mt-7 grid grid-cols-3 gap-4 border-t border-[#E2D9C8] pt-5">
+                {t.profileSection.stats.map((stat) => (
+                  <div key={stat.label} className="min-w-0">
+                    <div className="font-mono-code text-2xl font-bold text-[#0D3B66]">
+                      <CountUp from={stat.from} to={stat.to} suffix={stat.suffix ?? ''} />
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-medium text-[#6E7A8A]">
+                      {stat.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="lg:col-span-7">
@@ -732,86 +856,96 @@ export default function App() {
         </section>
 
         {/* Public Learning Materials (Hairline Editorial Grid) */}
-        <section id="open-materials" className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <section id="open-materials" className="snap-section mx-auto max-w-7xl px-4 py-20 sm:px-6">
           <div data-reveal="up" className="max-w-2xl">
-            <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#3B664C]">
-              {t.materialsSection.eyebrow}
+            <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
+              <ShinyText text={t.materialsSection.eyebrow} />
             </p>
-            <h2 className="font-display mt-2 text-3xl font-bold text-[#0D3B66]">
-              {t.materialsSection.heading}
-            </h2>
-            <p className="mt-3 text-base text-[#4B586B]">{t.materialsSection.subheading}</p>
+            <SplitText
+              as="h2"
+              text={t.materialsSection.heading}
+              className="font-display mt-2 block text-3xl font-bold text-[#0D3B66]"
+            />
+            <ScrollReveal text={t.materialsSection.subheading} className="mt-3 text-base text-[#4B586B]" />
           </div>
 
           <div className="mt-10 grid gap-8 md:grid-cols-3">
             {displayedMaterials.map((item, idx) => (
-              <button
-                key={item.id}
-                type="button"
-                data-reveal="up"
-                style={{ '--reveal-delay': `${idx * 85}ms` } as CSSProperties}
-                onClick={() => setActivePublicMaterial(item)}
-                className="group flex min-w-0 cursor-pointer flex-col justify-between border-t border-[#E2D9C8] pt-5 text-left transition-colors hover:border-[#0D3B66]"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-mono-code font-semibold text-[#7A5A12]">
-                      {item.grade}
-                    </span>
-                    <span className="text-[#6E7A8A]">{item.format}</span>
+              <BorderGlow key={item.id} className="flex min-w-0">
+                <SpotlightCard
+                  as="button"
+                  type="button"
+                  data-reveal="up"
+                  style={{ '--reveal-delay': `${idx * 85}ms` } as CSSProperties}
+                  onClick={() => setActivePublicMaterial(item)}
+                  className="group flex w-full min-w-0 cursor-pointer flex-col justify-between border border-[#E2D9C8]/80 bg-white p-5 text-left hover:border-[#0D3B66]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-mono-code font-semibold text-[#7A5A12]">
+                        {item.grade}
+                      </span>
+                      <span className="text-[#6E7A8A]">{item.format}</span>
+                    </div>
+                    <h3 className="font-display mt-3 break-words text-lg font-bold text-[#0D3B66] group-hover:underline">
+                      {item.topic}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{item.summary}</p>
                   </div>
-                  <h3 className="font-display mt-3 break-words text-lg font-bold text-[#0D3B66] group-hover:underline">
-                    {item.topic}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{item.summary}</p>
-                </div>
 
-                <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D3B66]">
-                  <span>{item.accessLabel}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </div>
-              </button>
+                  <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D3B66]">
+                    <span>{item.accessLabel}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </div>
+                </SpotlightCard>
+              </BorderGlow>
             ))}
           </div>
         </section>
 
-        {/* Workspace Architecture (2x2 Architectural Hairline Grid) */}
-        <section id="workspace-overview" className="border-t border-[#E2D9C8] bg-[#FAF8F5] py-20">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <div data-reveal="up" className="max-w-2xl">
-              <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#A6344B]">
-                {t.workspaceSection.eyebrow}
+        {/* Workspace Architecture (Sticky ScrollStack Deck) */}
+        <section id="workspace-overview" className="snap-section border-t border-[#E2D9C8] bg-[#FAF8F5] py-20">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-12">
+            <div data-reveal="up" className="lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
+              <p className="font-mono-code text-xs font-bold tracking-[0.12em]">
+                <ShinyText text={t.workspaceSection.eyebrow} />
               </p>
-              <h2 className="font-display mt-2 text-3xl font-bold text-[#0D3B66]">
-                {t.workspaceSection.heading}
-              </h2>
-              <p className="mt-3 text-base text-[#4B586B]">{t.workspaceSection.subheading}</p>
+              <SplitText
+                as="h2"
+                text={t.workspaceSection.heading}
+                className="font-display mt-2 block text-3xl font-bold text-[#0D3B66]"
+              />
+              <ScrollReveal text={t.workspaceSection.subheading} className="mt-3 text-base text-[#4B586B]" />
             </div>
 
-            <div className="mt-10 grid gap-8 sm:grid-cols-2">
-              {t.workspaceSection.cards.map((card, cardIdx) => (
-                <a
-                  key={card.title}
-                  data-reveal="up"
-                  style={{ '--reveal-delay': `${cardIdx * 80}ms` } as CSSProperties}
-                  href={getWorkspaceUrl(WORKSPACE_CARD_ROUTES[cardIdx] ?? '/teacher/dashboard')}
-                  className="group border-t border-[#E2D9C8] pt-5 transition-colors hover:border-[#0D3B66]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-3 text-xs">
-                      <span className="font-mono-code font-bold text-[#7A5A12]">
-                        {String(cardIdx + 1).padStart(2, '0')}
-                      </span>
-                      <span className="font-semibold text-[#4B586B] uppercase">{card.tag}</span>
-                    </div>
-                    <ArrowUpRight className="h-4 w-4 text-[#6E7A8A] transition-colors group-hover:text-[#0D3B66]" />
-                  </div>
-                  <h3 className="font-display mt-2.5 text-lg font-bold text-[#0D3B66] group-hover:underline">
-                    {card.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{card.desc}</p>
-                </a>
-              ))}
+            <div className="lg:col-span-7">
+              <ScrollStack
+                items={t.workspaceSection.cards.map((card, cardIdx) => (
+                  <BorderGlow key={card.title}>
+                    <SpotlightCard
+                      as="a"
+                      data-reveal="up"
+                      style={{ '--reveal-delay': `${cardIdx * 80}ms` } as CSSProperties}
+                      href={getWorkspaceUrl(WORKSPACE_CARD_ROUTES[cardIdx] ?? '/teacher/dashboard')}
+                      className="group block border border-[#E2D9C8] bg-white p-6 shadow-xs hover:border-[#0D3B66]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 text-xs">
+                          <span className="font-mono-code font-bold text-[#7A5A12]">
+                            {String(cardIdx + 1).padStart(2, '0')}
+                          </span>
+                          <span className="font-semibold text-[#4B586B] uppercase">{card.tag}</span>
+                        </div>
+                        <ArrowUpRight className="h-4 w-4 text-[#6E7A8A] transition-colors group-hover:text-[#0D3B66]" />
+                      </div>
+                      <h3 className="font-display mt-2.5 text-lg font-bold text-[#0D3B66] group-hover:underline">
+                        {card.title}
+                      </h3>
+                      <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{card.desc}</p>
+                    </SpotlightCard>
+                  </BorderGlow>
+                ))}
+              />
             </div>
           </div>
         </section>
@@ -873,9 +1007,13 @@ export default function App() {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="privacy-modal-title" className="font-display text-2xl font-bold text-[#0D3B66]">
-                  {t.privacyModal.title}
-                </h2>
+                <SplitText
+                  as="h2"
+                  immediate
+                  id="privacy-modal-title"
+                  text={t.privacyModal.title}
+                  className="block font-display text-2xl font-bold text-[#0D3B66]"
+                />
                 <p className="mt-1 text-xs font-semibold text-[#3B664C]">{t.privacyModal.subtitle}</p>
               </div>
               <button
@@ -939,12 +1077,13 @@ export default function App() {
                       : activePublicMaterial.format}
                   </span>
                 </div>
-                <h2
+                <SplitText
+                  as="h2"
+                  immediate
                   id="public-material-modal-title"
-                  className="font-display mt-2 break-words text-2xl font-bold text-[#0D3B66]"
-                >
-                  {activePublicMaterial.topic}
-                </h2>
+                  text={activePublicMaterial.topic}
+                  className="font-display mt-2 block break-words text-2xl font-bold text-[#0D3B66]"
+                />
               </div>
               <button
                 type="button"

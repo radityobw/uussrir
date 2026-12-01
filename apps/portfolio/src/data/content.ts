@@ -35,6 +35,8 @@ export interface PortfolioCopy {
     privacy: string;
     joinRoom: string;
     loginWorkspace: string;
+    menuLabel: string;
+    closeLabel: string;
   };
   hero: {
     badge: string;
@@ -42,6 +44,7 @@ export interface PortfolioCopy {
     role: string;
     school: string;
     lead: string;
+    rotatingPillars: string[];
     primaryCta: string;
     secondaryCta: string;
   };
@@ -49,6 +52,7 @@ export interface PortfolioCopy {
     eyebrow: string;
     heading: string;
     bio: string;
+    stats: Array<{ label: string; from: number; to: number; suffix?: string }>;
     credentials: CredentialItem[];
   };
   chapters: ChapterContent[];
@@ -68,9 +72,8 @@ export interface PortfolioCopy {
     eyebrow: string;
     heading: string;
     desc: string;
-    enterTeacher: string;
+    enterWorkspace: string;
     joinClass: string;
-    studentPortal: string;
   };
   privacyModal: {
     title: string;
@@ -90,6 +93,8 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       privacy: 'Privasi Siswa',
       joinRoom: 'Gabung Kuis Kelas',
       loginWorkspace: 'Masuk Ruang Kerja',
+      menuLabel: 'Jelajahi',
+      closeLabel: 'Tutup',
     },
     hero: {
       badge: 'SMP Negeri 4 Kota Serang, Banten',
@@ -97,6 +102,12 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       role: 'Guru Bahasa Inggris (Pembina IV/a)',
       school: 'Mengajar sejak Desember 2000',
       lead: 'Ruang digital untuk menyimpan bahan ajar, menyusun Rencana Pembelajaran Mendalam, dan melaksanakan kuis kelas secara tertata bagi siswa Fase D.',
+      rotatingPillars: [
+        'Rencana Pembelajaran (RPM)',
+        'Bahan Ajar Fase D',
+        'Kuis & Ujian Live',
+        'Privasi Data UU PDP',
+      ],
       primaryCta: 'Pelajari Ruang Mengajar',
       secondaryCta: 'Gabung Kuis Kelas',
     },
@@ -104,6 +115,11 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       eyebrow: 'REKAM JEJAK PENDIDIK',
       heading: 'Mengajar Bahasa Inggris di SMP Negeri 4 Kota Serang',
       bio: 'Lulusan Universitas Pendidikan Indonesia (UPI) yang mengabdi sebagai pendidik ASN sejak Desember 2000 di SMP Negeri 4 Kota Serang (Akreditasi A, Jl. Juhdi No. 20, Kota Serang). Aktif memperbarui metode pengajaran serta asesmen bahasa Inggris bagi siswa SMP.',
+      stats: [
+        { label: 'ASN Sejak Tahun', from: 1990, to: 2000 },
+        { label: 'Tahun Mengajar', from: 0, to: 25, suffix: '+' },
+        { label: 'Alumni PKGBI', from: 2018, to: 2024 },
+      ],
       credentials: [
         {
           label: 'Almamater & Unit Kerja',
@@ -268,9 +284,8 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       eyebrow: 'AKSES LANGSUNG',
       heading: 'Masuk ke Ruang Belajar Digital',
       desc: 'Pilih jalur masuk sesuai peran Anda. Halaman kerja guru dan siswa terpisah penuh dari halaman publik ini.',
-      enterTeacher: 'Masuk Ruang Guru',
+      enterWorkspace: 'Masuk Ruang Belajar',
       joinClass: 'Gabung Kuis / Ujian Live',
-      studentPortal: 'Buka Portal Siswa',
     },
     privacyModal: {
       title: 'Pusat Privasi & Kepatuhan UU PDP',
@@ -305,6 +320,8 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       privacy: 'Student Privacy',
       joinRoom: 'Join Class (/join)',
       loginWorkspace: 'Open Workspace',
+      menuLabel: 'Explore',
+      closeLabel: 'Close',
     },
     hero: {
       badge: 'SMP Negeri 4 Kota Serang, Banten',
@@ -312,6 +329,12 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       role: 'English Educator (Pembina IV/a)',
       school: 'Teaching since December 2000',
       lead: 'A structured teaching space for organizing English handouts, preparing deep learning lesson plans, and running calm classroom quizzes for Phase D students.',
+      rotatingPillars: [
+        'Lesson Plans (RPM)',
+        'Phase D Study Materials',
+        'Live Classroom Quizzes',
+        'UU PDP Student Privacy',
+      ],
       primaryCta: 'Explore Teaching Practice',
       secondaryCta: 'Join Live Class',
     },
@@ -319,6 +342,11 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       eyebrow: 'EDUCATOR BACKGROUND',
       heading: 'Teaching English at SMP Negeri 4 Kota Serang',
       bio: 'Graduated from Universitas Pendidikan Indonesia (UPI) and serving as a civil service teacher since December 2000 at SMP Negeri 4 Kota Serang (Accredited A, Jl. Juhdi No. 20, Serang, Banten). Actively updating classroom instruction and assessment practices for junior high learners.',
+      stats: [
+        { label: 'ASN Since', from: 1990, to: 2000 },
+        { label: 'Years Teaching', from: 0, to: 25, suffix: '+' },
+        { label: 'PKGBI Alumna', from: 2018, to: 2024 },
+      ],
       credentials: [
         {
           label: 'Alma Mater & School',
@@ -483,9 +511,8 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       eyebrow: 'DIRECT ACCESS',
       heading: 'Enter the Digital Classroom',
       desc: 'Select your entry point below. Teacher and student portals remain separated from this public page.',
-      enterTeacher: 'Enter Teacher Workspace',
+      enterWorkspace: 'Open Learning Space',
       joinClass: 'Join Live Quiz / Exam',
-      studentPortal: 'Open Student Portal',
     },
     privacyModal: {
       title: 'Privacy Center & UU PDP Compliance',

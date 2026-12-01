@@ -47,6 +47,7 @@ import {
   type RagCitationItem,
 } from '../lib/api';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import { SplitText } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 
 const VISIBILITY_META: Record<MaterialVisibility, { label: string; badgeClass: string }> = {
@@ -742,22 +743,22 @@ export function MaterialsVault({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Bahan Ajar &amp; Modul</h1>
+          <SplitText
+            as="h1"
+            text="Bahan Ajar & Modul"
+            className="block font-display text-2xl font-bold text-[#0D3B66]"
+          />
           <p className="mt-1 text-sm text-[#4B586B]">
             Simpan file PDF, Word, gambar, atau catatan pelajaran dalam folder agar mudah dicari dan dibagikan ke siswa.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <span
-            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold ${
-              offlineMode
-                ? 'border-[#C79A3A]/50 bg-[#FEF6E2] text-[#7A5A12]'
-                : 'border-[#5F8F72]/50 bg-[#EAF4EE] text-[#2B593F]'
-            }`}
-          >
-            {offlineMode ? 'Mode Contoh' : 'Tersambung'}
-          </span>
+          {offlineMode && (
+            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-[#C79A3A]/50 bg-[#FEF6E2] px-3 py-1 text-xs font-semibold text-[#7A5A12]">
+              Mode Contoh
+            </span>
+          )}
           {onOpenWordStudio && (
             <button
               type="button"

@@ -124,12 +124,14 @@ describe('Phase 34 Gate: Persistent Demo Store, Word Title Affordance, Print Fal
     expect(wordEditorSrc.match(/<span>Panel Navigasi<\/span>/g)?.length ?? 0).toBe(1);
 
     const rpmSrc = readRepo('apps/web/src/components/RpmBuilderView.tsx');
-    expect(rpmSrc).toContain('Masuk ke Akun Guru');
-    expect(rpmSrc).toContain('Coba Sambung Ulang');
+    expect(rpmSrc).toContain('<OfflineReconnectBanner');
 
     const wordStudioSrc = readRepo('apps/web/src/components/WordWorkspaceView.tsx');
-    expect(wordStudioSrc).toContain('Masuk ke Akun Guru');
-    expect(wordStudioSrc).toContain('Coba Sambung Ulang');
+    expect(wordStudioSrc).toContain('<OfflineReconnectBanner');
+
+    const bannerSrc = readRepo('apps/web/src/components/OfflineReconnectBanner.tsx');
+    expect(bannerSrc).toContain('Masuk ke Akun Guru');
+    expect(bannerSrc).toContain('Coba Sambung Ulang');
 
     const dashSrc = readRepo('apps/web/src/components/TeacherDashboardView.tsx');
     expect(dashSrc).toContain("'/teacher/word'");

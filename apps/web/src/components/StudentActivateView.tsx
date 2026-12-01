@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { activateStudentAccountApi } from '../lib/api';
+import { SplitText } from './MotionMicro';
 
 export function StudentActivateView({
   token,
@@ -51,7 +52,11 @@ export function StudentActivateView({
       <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10">
         <div className="w-full max-w-md rounded-3xl border border-[#E2D9C8] bg-white p-7 text-center shadow-sm">
           <CheckCircle2 className="mx-auto h-12 w-12 text-[#5F8F72]" />
-          <h1 className="mt-3 font-display text-xl font-bold text-[#0D3B66]">Akun Siswa Sudah Aktif</h1>
+          <SplitText
+            as="h1"
+            text="Akun Siswa Sudah Aktif"
+            className="mt-3 block font-display text-xl font-bold text-[#0D3B66]"
+          />
           <p className="mt-2 text-xs leading-relaxed text-[#4B586B]">
             Selamat belajar! Gunakan NIS / nama pengguna{' '}
             <strong className="font-mono-code text-[#0D3B66]">{activatedUsername}</strong> dan kata sandi yang baru dibuat untuk masuk ke Portal Siswa.
@@ -74,7 +79,11 @@ export function StudentActivateView({
         <div className="flex items-center gap-3">
           <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
           <div>
-            <h1 className="font-display text-xl font-bold text-[#0D3B66]">Aktifkan Akun Siswa</h1>
+            <SplitText
+              as="h1"
+              text="Aktifkan Akun Siswa"
+              className="block font-display text-xl font-bold text-[#0D3B66]"
+            />
             <p className="text-xs text-[#4B586B]">SMP Negeri 4 Kota Serang | Kelas Ibu Uus</p>
           </div>
         </div>

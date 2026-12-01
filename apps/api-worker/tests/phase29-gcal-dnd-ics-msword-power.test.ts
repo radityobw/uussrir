@@ -130,10 +130,10 @@ describe('Phase 29 Gate: Google Calendar Drag-Drop/Search/ICS Export & MS Word O
     expect(wordSrc).toContain('Garis / Tanpa Garis');
 
     const wsSrc = fs.readFileSync(path.join(repoRoot, 'apps/web/src/components/WorksheetBuilderPanel.tsx'), 'utf8');
-    expect(wsSrc).toContain('Edit LKM di Mode MS Word');
+    expect(wsSrc).toContain('Edit LKM di Dokumen Word');
 
     const appSrc = fs.readFileSync(path.join(repoRoot, 'apps/web/src/App.tsx'), 'utf8');
     expect(appSrc).toContain('Kalender Akademik (Google Calendar)');
-    expect(appSrc).toContain('Pengolah Kata (Mode MS Word)');
+    expect(appSrc).toContain('Dokumen Word');
   });
 });

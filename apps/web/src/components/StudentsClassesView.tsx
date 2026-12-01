@@ -63,6 +63,7 @@ import {
   type StudentItem,
 } from '../lib/api';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
+import { SplitText } from './MotionMicro';
 
 const PREVIEW_YEARS: AcademicYearItem[] = [
   { id: 'prev-ay1', label: '2026/2027', semester: '1', isActive: true },
@@ -1169,7 +1170,11 @@ export function StudentsClassesView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Siswa, Kelas &amp; Izin Orang Tua</h1>
+          <SplitText
+            as="h1"
+            text="Siswa, Kelas & Izin Orang Tua"
+            className="block font-display text-2xl font-bold text-[#0D3B66]"
+          />
           <p className="mt-1 text-sm text-[#4B586B]">
             Siswa cukup masuk memakai NIS tanpa perlu email. Akun siswa dilengkapi catatan persetujuan orang tua sesuai UU PDP.
           </p>
