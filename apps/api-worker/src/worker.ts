@@ -57,7 +57,7 @@ export function extractStringEnv(rawEnv: WorkerEnv, requestOrigin: string): Reco
     typeof rawEnv.DATABASE_URL === 'string' && rawEnv.DATABASE_URL.trim()
       ? rawEnv.DATABASE_URL.trim()
       : '';
-  stringEnv.DATABASE_URL = explicitDbUrl || hyperdriveUrl || 'memory://cloudflare-worker';
+  stringEnv.DATABASE_URL = hyperdriveUrl || explicitDbUrl || 'memory://cloudflare-worker';
 
   const scryptRaw =
     typeof rawEnv.PASSWORD_SCRYPT_N === 'string' && rawEnv.PASSWORD_SCRYPT_N.trim()

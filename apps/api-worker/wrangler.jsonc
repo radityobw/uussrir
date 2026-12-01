@@ -24,8 +24,12 @@
   },
   "vars": {
     "NODE_ENV": "production",
-    "STORE_DRIVER": "memory",
-    "STORAGE_DRIVER": "memory",
+    "STORE_DRIVER": "postgres",
+    "STORAGE_DRIVER": "s3",
+    "S3_ENDPOINT": "https://cef8ce04957df37f9ed06e8d87eeb51e.r2.cloudflarestorage.com",
+    "S3_REGION": "auto",
+    "S3_BUCKET": "uussrir-files",
+    "S3_FORCE_PATH_STYLE": "true",
     "CACHE_DRIVER": "memory",
     "QUEUE_DRIVER": "memory",
     "EMAIL_DRIVER": "memory",
@@ -34,7 +38,7 @@
     "EMBEDDING_DRIVER": "local",
     "APP_BASE_URL": "https://app.uussrir.my.id",
     "PUBLIC_PORTFOLIO_URL": "https://uussrir.my.id",
-    "ASSET_PUBLIC_BASE_URL": "auto",
+    "ASSET_PUBLIC_BASE_URL": "https://cef8ce04957df37f9ed06e8d87eeb51e.r2.cloudflarestorage.com/uussrir-files",
     "PASSWORD_SCRYPT_N": "1024"
   },
   "env": {

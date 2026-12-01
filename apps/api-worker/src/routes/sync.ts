@@ -158,17 +158,17 @@ export function registerSyncRoutes(
     const accessToken =
       deps.env.STORE_DRIVER === 'memory'
         ? signSessionToken(
-            {
-              uid: user.id,
-              wid: user.workspaceId,
-              uname: user.username,
-              role: user.role,
-              mfa: user.mfaEnabled,
-              iat: nowMs,
-              exp: expiresAt.getTime(),
-            },
-            deps.env.AUTH_SECRET
-          )
+          {
+            uid: user.id,
+            wid: user.workspaceId,
+            uname: user.username,
+            role: user.role,
+            mfa: user.mfaEnabled,
+            iat: nowMs,
+            exp: expiresAt.getTime(),
+          },
+          deps.env.AUTH_SECRET
+        )
         : generateOpaqueToken(32);
     await deps.store.createSession({
       userId: user.id,

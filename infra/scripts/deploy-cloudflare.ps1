@@ -253,7 +253,13 @@ try {
   Write-Host "  Portal & API ($appWorkerLabel) : $effectiveAppUrl"
   Write-Host "  Portofolio ($portfolioWorkerLabel) : $effectivePortfolioUrl"
   Write-Host ""
-  Write-Host "Catatan: Saat ini STORE_DRIVER=memory (mode demo/pratinjau). Untuk persistensi penuh, hubungkan DATABASE_URL PostgreSQL dan jalankan db:migrate."
+  if ($Environment -eq "prod") {
+    $effectiveStoreMode = if ($env:STORE_DRIVER) { $env:STORE_DRIVER } else { "postgres (permanen)" }
+    $effectiveStorageMode = if ($env:STORAGE_DRIVER) { $env:STORAGE_DRIVER } else { "s3 (Cloudflare R2)" }
+    Write-Host "Mode aktif produksi: STORE_DRIVER=$effectiveStoreMode, STORAGE_DRIVER=$effectiveStorageMode."
+  } else {
+    Write-Host "Catatan: Staging memakai STORE_DRIVER=memory (pratinjau aman), atau aktifkan PostgreSQL lewat env STORE_DRIVER=postgres."
+  }
 } finally {
   if (Test-Path $secretsFile) {
     Remove-Item -Path $secretsFile -Force -ErrorAction SilentlyContinue

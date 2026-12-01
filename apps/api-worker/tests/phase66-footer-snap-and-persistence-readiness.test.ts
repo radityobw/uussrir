@@ -174,11 +174,25 @@ describe('Phase 66 Gate: Portfolio Footer Snap Fix & Production Persistence Read
         STORE_DRIVER: 'postgres',
         AUTH_SECRET: '0123456789abcdef0123456789abcdef',
         ENCRYPTION_MASTER_KEY: 'fedcba9876543210fedcba9876543210',
+        DATABASE_URL: 'postgres://direct-user:pass@db.example.com:5432/uussrir',
         HYPERDRIVE: { connectionString: 'postgres://hyperdrive-user:pass@localhost:5432/uussrir' },
       },
       'https://app.uussrir.my.id'
     );
     expect(resolved.DATABASE_URL).toBe('postgres://hyperdrive-user:pass@localhost:5432/uussrir');
+
+    const wranglerRaw = readRepo('apps/api-worker/wrangler.jsonc');
+    const wranglerCfg = JSON.parse(wranglerRaw) as {
+      vars?: Record<string, string>;
+    };
+    expect(wranglerCfg.vars?.STORE_DRIVER).toBe('postgres');
+    expect(wranglerCfg.vars?.STORAGE_DRIVER).toBe('s3');
+    expect(wranglerCfg.vars?.S3_BUCKET).toBe('uussrir-files');
+    expect(wranglerCfg.vars?.S3_REGION).toBe('auto');
+    expect(wranglerCfg.vars?.S3_FORCE_PATH_STYLE).toBe('true');
+    expect(wranglerCfg.vars?.DATABASE_URL).toBeUndefined();
+    expect(wranglerCfg.vars?.S3_ACCESS_KEY_ID).toBeUndefined();
+    expect(wranglerCfg.vars?.S3_SECRET_ACCESS_KEY).toBeUndefined();
 
     const unconfiguredRes = await apiWorker.fetch(
       new Request('https://app.uussrir.my.id/api/v1/dashboard/summary'),
