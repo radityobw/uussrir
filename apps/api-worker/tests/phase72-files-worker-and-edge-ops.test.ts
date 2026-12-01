@@ -148,9 +148,26 @@ describe('Phase 72: Isolated Files Worker (files.uussrir.my.id) & Operational Ed
       headers: { Origin: env.APP_BASE_URL, Cookie: ownerCookie },
     });
     expect(emailRes.status).toBe(200);
-    const emailJson = (await emailRes.json()) as { ok: boolean; messageId: string };
+    const emailJson = (await emailRes.json()) as { ok: boolean; recipient: string; messageId: string };
     expect(emailJson.ok).toBe(true);
     expect(emailJson.messageId).toBeTruthy();
+
+    const customEmailRes = await app.request('/api/v1/system/email/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: env.APP_BASE_URL, Cookie: ownerCookie },
+      body: JSON.stringify({ recipientEmail: 'ibu.uus.test@gmail.com' }),
+    });
+    expect(customEmailRes.status).toBe(200);
+    const customEmailJson = (await customEmailRes.json()) as { ok: boolean; recipient: string };
+    expect(customEmailJson.ok).toBe(true);
+    expect(customEmailJson.recipient).toBe('ibu.uus.test@gmail.com');
+
+    const badEmailRes = await app.request('/api/v1/system/email/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: env.APP_BASE_URL, Cookie: ownerCookie },
+      body: JSON.stringify({ recipientEmail: 'bukan-email' }),
+    });
+    expect(badEmailRes.status).toBe(400);
 
     // AI Copilot Tier 2 purge_public_cache & Tier 0 test_email_delivery
     const aiPurgeAsk = await app.request('/api/v1/ai/chat', {
@@ -172,11 +189,15 @@ describe('Phase 72: Isolated Files Worker (files.uussrir.my.id) & Operational Ed
     const aiEmailRes = await app.request('/api/v1/ai/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: env.APP_BASE_URL, Cookie: ownerCookie },
-      body: JSON.stringify({ message: 'Uji kirim email notifikasi' }),
+      body: JSON.stringify({ message: 'Uji kirim email ke ibu.uus.test@gmail.com' }),
     });
     expect(aiEmailRes.status).toBe(200);
-    const aiEmailJson = (await aiEmailRes.json()) as { toolName: string };
+    const aiEmailJson = (await aiEmailRes.json()) as {
+      toolName: string;
+      reply: string;
+    };
     expect(aiEmailJson.toolName).toBe('test_email_delivery');
+    expect(aiEmailJson.reply).toContain('ibu.uus.test@gmail.com');
   });
 
   it('routes EMAIL_DRIVER=brevo to BrevoEmailAdapter with Brevo HTTP v3 payload and safe error handling', async () => {

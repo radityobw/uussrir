@@ -2344,15 +2344,16 @@ export async function purgePublicCacheApi(): Promise<{
   });
 }
 
-export async function testEmailDeliveryApi(): Promise<{
+export async function testEmailDeliveryApi(recipientEmail?: string): Promise<{
   ok: boolean;
+  recipient?: string;
   messageId: string;
   emailDeliveryMode: 'active' | 'preview_memory';
   detail: string;
 }> {
   return apiFetch('/api/v1/system/email/test', {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify(recipientEmail ? { recipientEmail } : {}),
   });
 }
 

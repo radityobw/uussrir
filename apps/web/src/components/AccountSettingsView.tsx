@@ -289,6 +289,7 @@ export function AccountSettingsView() {
   const [verifyingBackupId, setVerifyingBackupId] = useState<string | null>(null);
   const [purgingCache, setPurgingCache] = useState(false);
   const [testingEmail, setTestingEmail] = useState(false);
+  const [testEmailRecipient, setTestEmailRecipient] = useState('');
   const runtimeLabel = getRuntimeShellLabel(detectRuntimeShell());
 
   const refreshState = async () => {
@@ -623,9 +624,14 @@ export function AccountSettingsView() {
       setNotice('Uji kirim email memerlukan koneksi ke server.');
       return;
     }
+    const trimmedRecipient = testEmailRecipient.trim();
+    if (trimmedRecipient && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedRecipient)) {
+      setErrorMsg('Format alamat email tujuan uji coba tidak valid (contoh: nama@gmail.com).');
+      return;
+    }
     setTestingEmail(true);
     try {
-      const res = await testEmailDeliveryApi();
+      const res = await testEmailDeliveryApi(trimmedRecipient || undefined);
       setNotice(res.detail);
       void refreshState();
     } catch (err) {
@@ -1252,14 +1258,24 @@ export function AccountSettingsView() {
             >
               {purgingCache ? 'Menyegarkan...' : 'Segarkan Halaman Publik'}
             </button>
-            <button
-              type="button"
-              disabled={testingEmail}
-              onClick={() => void handleTestEmailDelivery()}
-              className="cursor-pointer rounded-lg border border-[#0D3B66]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA] disabled:opacity-55"
-            >
-              {testingEmail ? 'Mengirim...' : 'Uji Kirim Email'}
-            </button>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <input
+                type="email"
+                value={testEmailRecipient}
+                onChange={(e) => setTestEmailRecipient(e.target.value)}
+                placeholder="Email tujuan uji (opsional)"
+                aria-label="Email tujuan uji coba"
+                className="min-w-0 w-44 max-w-full rounded-lg border border-[#D4CBB8] bg-white px-2.5 py-1 text-[11px] text-[#1A2433] focus:border-[#0D3B66] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={testingEmail}
+                onClick={() => void handleTestEmailDelivery()}
+                className="cursor-pointer rounded-lg border border-[#0D3B66]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA] disabled:opacity-55"
+              >
+                {testingEmail ? 'Mengirim...' : 'Uji Kirim Email'}
+              </button>
+            </div>
           </div>
         </div>
         <div className="mt-3 grid gap-3 @xl:grid-cols-3">

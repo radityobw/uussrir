@@ -1355,7 +1355,8 @@ export function resolveCopilotIntent(params: {
   if (
     /(?:uji|tes|test|cek)\s+(?:kirim\s+|pengiriman\s+)?email/i.test(lower)
   ) {
-    return { tool: 'test_email_delivery', args: {} };
+    const emailMatch = trimmed.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+    return { tool: 'test_email_delivery', args: emailMatch ? { recipientEmail: emailMatch[1] } : {} };
   }
   if (
     /(?:uji|tes|test|cek)\s+(?:koneksi\s+)?(?:penyimpanan|unggah\s+berkas|storage)/i.test(lower)
@@ -1927,7 +1928,13 @@ export async function executeTier0Tool(params: {
     }
     case 'test_email_delivery': {
       const ownerUser = actorId ? await store.findUserById(actorId) : null;
-      const recipient = ownerUser?.email || 'uus@uussrir.my.id';
+      const requestedRecipient =
+        typeof args.recipientEmail === 'string' &&
+        args.recipientEmail.trim().length <= 160 &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipientEmail.trim())
+          ? args.recipientEmail.trim()
+          : '';
+      const recipient = requestedRecipient || ownerUser?.email || 'uus@uussrir.my.id';
       try {
         const sent = email
           ? await email.send({
@@ -1942,9 +1949,9 @@ export async function executeTier0Tool(params: {
           materialsCount: 1,
           actionRoute: '/teacher/settings',
           reply: sanitizeCopilotMarkdown(
-            `Uji pengiriman email selesai (${env?.EMAIL_DRIVER === 'memory' ? 'mode pratinjau sekolah' : `terkirim ke ${recipient}`}, ID: ${sent.messageId}).${attachmentSummary}`
+            `Uji pengiriman email selesai (${env?.EMAIL_DRIVER === 'memory' ? `mode pratinjau ke ${recipient}` : `terkirim ke ${recipient}`}, ID: ${sent.messageId}).${attachmentSummary}`
           ),
-          data: { ok: true, messageId: sent.messageId },
+          data: { ok: true, recipient, messageId: sent.messageId },
         };
       } catch (err) {
         const reason = err instanceof Error ? err.message : 'email_failed';
@@ -1953,9 +1960,9 @@ export async function executeTier0Tool(params: {
           materialsCount: 0,
           actionRoute: '/teacher/settings',
           reply: sanitizeCopilotMarkdown(
-            `Uji pengiriman email belum berhasil. Pastikan alamat pengirim sudah terverifikasi pada layanan email sekolah.${attachmentSummary}`
+            `Uji pengiriman email ke ${recipient} belum berhasil. Pastikan alamat pengirim sudah terverifikasi pada layanan email sekolah.${attachmentSummary}`
           ),
-          data: { ok: false, error: reason },
+          data: { ok: false, recipient, error: reason },
         };
       }
     }

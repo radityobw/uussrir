@@ -115,7 +115,7 @@ export function registerDashboardRoutes(
       deps.env.STORAGE_DRIVER !== 's3'
         ? 'preview_memory'
         : !deps.env.ASSET_PUBLIC_BASE_URL.includes('r2.cloudflarestorage.com') &&
-            deps.env.FILES_SIGNING_SECRET.length >= 32
+          deps.env.FILES_SIGNING_SECRET.length >= 32
           ? 'isolated_domain'
           : 'cloud_endpoint';
     return c.json({
@@ -267,7 +267,45 @@ export function registerDashboardRoutes(
     const denied = requireOwnerRole(c, auth.user);
     if (denied) return denied;
 
-    const recipient = auth.user.email || 'uus@uussrir.my.id';
+    let body: Record<string, unknown> = {};
+    const rawBody = await c.req.text();
+    if (rawBody.trim()) {
+      try {
+        const parsed = JSON.parse(rawBody) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          body = parsed as Record<string, unknown>;
+        }
+      } catch (err) {
+        void err;
+        return problemJson(
+          c,
+          createProblem({
+            status: 400,
+            code: 'INVALID_JSON',
+            title: 'Format Permintaan Tidak Valid',
+            detail: 'Data permintaan uji kirim email tidak valid.',
+          })
+        );
+      }
+    }
+
+    const customRecipient = typeof body.recipientEmail === 'string' ? body.recipientEmail.trim() : '';
+    if (
+      customRecipient &&
+      (customRecipient.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customRecipient))
+    ) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 400,
+          code: 'INVALID_EMAIL',
+          title: 'Alamat Email Tidak Valid',
+          detail: 'Periksa format alamat email tujuan uji coba (contoh: nama@gmail.com).',
+        })
+      );
+    }
+
+    const recipient = customRecipient || auth.user.email || 'uus@uussrir.my.id';
     let delivery: { messageId: string };
     try {
       delivery = await deps.adapters.email.send({
@@ -285,7 +323,7 @@ export function registerDashboardRoutes(
         action: 'EMAIL_DELIVERY_TEST_FAILED',
         resourceType: 'email',
         resourceId: null,
-        metadata: { reason },
+        metadata: { reason, recipient },
       });
       return problemJson(
         c,
@@ -306,16 +344,20 @@ export function registerDashboardRoutes(
       action: 'EMAIL_DELIVERY_TESTED',
       resourceType: 'email',
       resourceId: delivery.messageId,
-      metadata: { recipientMode: deps.env.EMAIL_DRIVER === 'memory' ? 'preview_memory' : 'active' },
+      metadata: {
+        recipient,
+        recipientMode: deps.env.EMAIL_DRIVER === 'memory' ? 'preview_memory' : 'active',
+      },
     });
 
     return c.json({
       ok: true,
+      recipient,
       messageId: delivery.messageId,
       emailDeliveryMode: deps.env.EMAIL_DRIVER === 'memory' ? 'preview_memory' : 'active',
       detail:
         deps.env.EMAIL_DRIVER === 'memory'
-          ? 'Simulasi pengiriman email berhasil dicatat (mode pratinjau sekolah).'
+          ? `Simulasi pengiriman email ke ${recipient} berhasil dicatat (mode pratinjau sekolah).`
           : `Email uji coba berhasil dikirim ke ${recipient}.`,
     });
   });
