@@ -18,9 +18,13 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+function isDesktopSnapViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth >= 1024;
+}
+
 function getHeaderOffset(): number {
   if (typeof window === 'undefined') return 64;
-  return window.innerWidth >= 1024 ? 64 : 56;
+  return window.innerWidth >= 1024 ? 64 : 60;
 }
 
 function getMaxScroll(): number {
@@ -165,7 +169,8 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
   );
 
   const getSectionTargetY = useCallback((section: HTMLElement, idx: number): number => {
-    const offset = idx === 0 ? 0 : getHeaderOffset();
+    if (idx === 0) return 0;
+    const offset = getHeaderOffset();
     return section.getBoundingClientRect().top + window.scrollY - offset;
   }, []);
 
@@ -250,7 +255,7 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
         window.clearTimeout(settleTimerRef.current);
       }
       settleTimerRef.current = window.setTimeout(() => {
-        if (pausedRef.current || animatingRef.current || touchActiveRef.current) return;
+        if (!isDesktopSnapViewport() || pausedRef.current || animatingRef.current || touchActiveRef.current) return;
         const activeTag = (document.activeElement?.tagName ?? '').toUpperCase();
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
 
@@ -307,7 +312,7 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
     };
 
     const onWheel = (ev: WheelEvent) => {
-      if (pausedRef.current || ev.ctrlKey || ev.metaKey || isInteractiveScrollExclusion(ev.target)) return;
+      if (!isDesktopSnapViewport() || pausedRef.current || ev.ctrlKey || ev.metaKey || isInteractiveScrollExclusion(ev.target)) return;
       const now = performance.now();
       if (animatingRef.current || now < lockUntilRef.current) {
         ev.preventDefault();
@@ -380,7 +385,7 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
           notifyActiveSection();
         });
       }
-      if (pausedRef.current || animatingRef.current || touchActiveRef.current) return;
+      if (!isDesktopSnapViewport() || pausedRef.current || animatingRef.current || touchActiveRef.current) return;
       scheduleSettle(150);
     };
 

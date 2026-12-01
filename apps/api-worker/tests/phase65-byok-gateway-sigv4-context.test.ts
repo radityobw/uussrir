@@ -353,6 +353,68 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
       clearCachedGeminiModels();
     }
 
+    // Gemini 503 on default model automatically fails over to next healthy Flash model
+    clearCachedGeminiModels();
+    try {
+      const gemini503Probe = await testByokProviderConnection({
+        provider: 'gemini',
+        apiKey: 'AIzaBusyFailover503',
+        fetchImpl: async (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/gemini-2.5-flash:generateContent')) {
+            return new Response('Model overloaded', { status: 503 });
+          }
+          if (url.endsWith('/v1beta/models')) {
+            return new Response(
+              JSON.stringify({
+                models: [
+                  { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+                  { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
+            return new Response(
+              JSON.stringify({
+                candidates: [{ content: { parts: [{ text: 'OK' }] } }],
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response('Unexpected endpoint', { status: 404 });
+        },
+      });
+      expect(gemini503Probe.reachable).toBe(true);
+      expect(gemini503Probe.model).toBe('gemini-2.5-flash-lite');
+    } finally {
+      clearCachedGeminiModels();
+    }
+
+    // OpenRouter openrouter/free automatically retries transient 503 and succeeds on attempt 2
+    let openrouterAttempts = 0;
+    const or503Probe = await testByokProviderConnection({
+      provider: 'openrouter',
+      apiKey: 'sk-or-transient-503',
+      fetchImpl: async () => {
+        openrouterAttempts += 1;
+        if (openrouterAttempts === 1) {
+          return new Response('Upstream busy', { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'OK' } }],
+            usage: { prompt_tokens: 4, completion_tokens: 1 },
+          }),
+          { status: 200 }
+        );
+      },
+    });
+    expect(openrouterAttempts).toBe(2);
+    expect(or503Probe.reachable).toBe(true);
+    expect(or503Probe.model).toBe('openrouter/free');
+
     // Falls back gracefully to SafeRuleBasedAIGateway on HTTP 500
     const outageGateway = new ByokHttpAIGateway({
       provider: 'openai',

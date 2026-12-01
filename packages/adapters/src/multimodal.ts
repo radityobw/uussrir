@@ -60,7 +60,10 @@ async function postGeminiMultimodalWithDiscovery(params: {
     return text || null;
   }
 
-  if (initialRes.status !== 404 && !(initialRes.status === 400 && !params.explicitModel?.trim())) {
+  if (
+    !new Set([404, 429, 500, 502, 503, 504]).has(initialRes.status) &&
+    !(initialRes.status === 400 && !params.explicitModel?.trim())
+  ) {
     return null;
   }
 

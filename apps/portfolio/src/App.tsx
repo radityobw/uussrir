@@ -412,7 +412,7 @@ export default function App() {
       <header className="fixed top-0 left-0 right-0 z-40 border-b border-[#E2D9C8] bg-[#FAF8F5]/95 backdrop-blur-sm">
         <nav
           aria-label="Primary Navigation"
-          className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6"
+          className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3"
         >
           <a
             href="#top"
@@ -420,12 +420,12 @@ export default function App() {
               e.preventDefault();
               scrollToElement('top');
             }}
-            className="flex items-center gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D3B66]"
+            className="flex min-w-0 items-center gap-2.5 sm:gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D3B66]"
           >
             <img
               src="/assets/uussrir-logo-blender.svg"
               alt="Logo Uus Sri Rahayuningsih, S.Pd."
-              className="h-8 w-8 object-contain"
+              className="h-8 w-8 shrink-0 object-contain"
             />
             <div className="hidden leading-tight sm:block">
               <div className="font-display text-sm font-bold text-[#0D3B66]">
@@ -475,12 +475,12 @@ export default function App() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setLocale((prev) => (prev === 'id' ? 'en' : 'id'))}
               aria-label="Toggle language"
-              className="flex cursor-pointer items-center gap-1 rounded-xl border border-[#E2D9C8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0D3B66] transition-colors hover:bg-[#F2EDE4]"
+              className="flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl border border-[#E2D9C8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0D3B66] transition-colors hover:bg-[#F2EDE4]"
             >
               <Globe className="h-3.5 w-3.5" />
               <span>{locale.toUpperCase()}</span>
@@ -488,7 +488,7 @@ export default function App() {
 
             <a
               href={getWorkspaceUrl('/login')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D3B66] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#092B4C]"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0D3B66] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#092B4C] sm:px-3.5"
             >
               <span>{t.nav.loginWorkspace}</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -507,7 +507,7 @@ export default function App() {
       </header>
 
       {/* 3D Scroll Storytelling Region (True Dedicated Split Stage: Zero Canvas-Text Overlap) */}
-      <div id="top" ref={storyContainerRef} className="relative bg-[#FAF8F5] pt-14 lg:pt-16">
+      <div id="top" ref={storyContainerRef} className="relative bg-[#FAF8F5] pt-[58px] sm:pt-[62px] lg:pt-16">
         {/* Minimal Right Margin Chapter Index */}
         <aside
           aria-label="Chapter Progress"
@@ -553,8 +553,8 @@ export default function App() {
         </aside>
 
         <div className="mx-auto max-w-7xl lg:grid lg:grid-cols-12 lg:items-start lg:gap-8 lg:px-6">
-          {/* Dedicated 3D Stage Column (top studio band on mobile, sticky right 6-col pane on desktop) */}
-          <div className="sticky top-14 z-10 h-[38vh] w-full overflow-hidden border-b border-[#E2D9C8] bg-[#FAF8F5] lg:order-2 lg:col-span-6 lg:top-16 lg:h-[calc(100vh-4rem)] lg:border-b-0">
+          {/* Dedicated 3D Stage Column (non-sticky top band on mobile, sticky right 6-col pane on desktop) */}
+          <div className="relative z-10 h-[220px] sm:h-[260px] w-full overflow-hidden border-b border-[#E2D9C8] bg-[#FAF8F5] lg:sticky lg:order-2 lg:col-span-6 lg:top-16 lg:h-[calc(100vh-4rem)] lg:border-b-0">
             <Suspense
               fallback={
                 <div
@@ -584,25 +584,25 @@ export default function App() {
             </Suspense>
           </div>
 
-          {/* Dedicated Editorial Chapters Column (left 6-col lane on desktop) */}
-          <div className="relative z-20 px-4 sm:px-6 lg:order-1 lg:col-span-6 lg:px-0">
+          {/* Dedicated Editorial Chapters Column (solid background on mobile, left 6-col lane on desktop) */}
+          <div className="relative z-20 bg-[#FAF8F5] px-4 sm:px-6 lg:order-1 lg:col-span-6 lg:bg-transparent lg:px-0">
             {/* CHAPTER 1: HERO */}
             <section
               id="chapter-1"
-              className="snap-section flex min-h-[70vh] items-center py-12 lg:min-h-[calc(100vh-4rem)] lg:py-16"
+              className="snap-section flex items-center py-8 sm:py-12 lg:min-h-[calc(100vh-4rem)] lg:py-16"
             >
-              <div className="w-full max-w-lg">
+              <div className="w-full min-w-0 max-w-lg">
                 <div
-                  className="hero-in flex items-center gap-3"
+                  className="hero-in flex items-center gap-2.5 sm:gap-3"
                   style={{ '--reveal-delay': '60ms' } as CSSProperties}
                 >
                   <span
-                    className="hero-rule-in h-[1.5px] w-7 bg-[#C79A3A]"
+                    className="hero-rule-in h-[1.5px] w-6 shrink-0 bg-[#C79A3A] sm:w-7"
                     style={{ '--reveal-delay': '40ms' } as CSSProperties}
                   />
                   <ShinyText
                     text={t.hero.badge}
-                    className="text-xs font-semibold tracking-[0.12em] uppercase"
+                    className="text-[11px] sm:text-xs font-semibold tracking-[0.1em] sm:tracking-[0.12em] uppercase"
                   />
                 </div>
 
@@ -610,11 +610,11 @@ export default function App() {
                   as="h1"
                   immediate
                   text={t.hero.name}
-                  className="font-display mt-4 block text-4xl font-bold leading-[1.12] tracking-tight text-[#0D3B66] sm:text-5xl"
+                  className="font-display mt-3 block text-[2rem] font-bold leading-[1.14] tracking-tight text-[#0D3B66] sm:mt-4 sm:text-5xl"
                 />
 
                 <div
-                  className="hero-in mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-[#4B586B]"
+                  className="hero-in mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium text-[#4B586B] sm:gap-x-3"
                   style={{ '--reveal-delay': '200ms' } as CSSProperties}
                 >
                   <span>{t.hero.role}</span>
@@ -623,7 +623,7 @@ export default function App() {
                 </div>
 
                 <div
-                  className="hero-in mt-3 inline-flex flex-wrap items-center gap-2 rounded-xl border border-[#E2D9C8] bg-white px-3 py-1.5 text-xs"
+                  className="hero-in mt-3 inline-flex max-w-full flex-wrap items-center gap-2 rounded-xl border border-[#E2D9C8] bg-white px-3 py-1.5 text-xs"
                   style={{ '--reveal-delay': '240ms' } as CSSProperties}
                 >
                   <span className="font-mono-code font-bold text-[#7A5A12]">
@@ -636,21 +636,21 @@ export default function App() {
                 </div>
 
                 <p
-                  className="hero-in mt-5 text-base leading-relaxed text-[#2F3B4C]"
+                  className="hero-in mt-4 text-[15px] leading-relaxed text-[#2F3B4C] sm:mt-5 sm:text-base"
                   style={{ '--reveal-delay': '260ms' } as CSSProperties}
                 >
                   {t.hero.lead}
                 </p>
 
                 <div
-                  className="hero-in mt-7 flex flex-wrap items-center gap-5"
+                  className="hero-in mt-6 flex flex-wrap items-center gap-4 sm:mt-7 sm:gap-5"
                   style={{ '--reveal-delay': '340ms' } as CSSProperties}
                 >
                   <Magnet>
                     <button
                       type="button"
                       onClick={() => scrollToElement('chapter-2')}
-                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0D3B66] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
+                      className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
                     >
                       <span>{t.hero.primaryCta}</span>
                       <ArrowDown className="h-4 w-4" />
@@ -658,7 +658,7 @@ export default function App() {
                   </Magnet>
                   <a
                     href={getWorkspaceUrl('/join')}
-                    className="inline-flex items-center gap-1.5 border-b border-[#0D3B66]/45 pb-0.5 text-sm font-semibold text-[#0D3B66] transition-colors hover:border-[#0D3B66]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 border-b border-[#0D3B66]/45 pb-0.5 text-sm font-semibold text-[#0D3B66] transition-colors hover:border-[#0D3B66]"
                   >
                     <span>{t.hero.secondaryCta}</span>
                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -672,9 +672,9 @@ export default function App() {
               <section
                 key={ch.id}
                 id={ch.id}
-                className="snap-section flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
+                className="snap-section flex items-center border-t border-[#E2D9C8]/70 py-10 sm:py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
               >
-                <article className="w-full max-w-lg">
+                <article className="w-full min-w-0 max-w-lg">
                   <div className="flex items-center gap-3 border-b border-[#E2D9C8] pb-3">
                     <span className="font-mono-code text-xs font-bold text-[#7A5A12]">
                       {ch.num}
@@ -713,9 +713,9 @@ export default function App() {
             {/* CHAPTER 5: Unified Emblem Beside Direct Workspace CTA */}
             <section
               id="chapter-5"
-              className="snap-section flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
+              className="snap-section flex items-center border-t border-[#E2D9C8]/70 py-10 sm:py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
             >
-              <div className="w-full max-w-xl rounded-2xl border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-7 shadow-xs sm:p-9">
+              <div className="w-full min-w-0 max-w-xl rounded-2xl border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-5 shadow-xs sm:p-9">
                 <p className="font-mono-code text-xs font-bold tracking-[0.14em] text-[#7A5A12] uppercase">
                   {t.finalCta.eyebrow}
                 </p>
@@ -728,11 +728,11 @@ export default function App() {
                   {t.finalCta.desc}
                 </p>
 
-                <div className="mt-7 flex flex-wrap items-center gap-3">
+                <div className="mt-6 flex flex-wrap items-center gap-3 sm:mt-7">
                   <Magnet>
                     <a
                       href={getWorkspaceUrl('/login')}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
                     >
                       <span>{t.finalCta.enterWorkspace}</span>
                       <ArrowUpRight className="h-4 w-4" />
@@ -740,7 +740,7 @@ export default function App() {
                   </Magnet>
                   <a
                     href={getWorkspaceUrl('/join')}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#D65A71] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#D65A71] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
                   >
                     <span>{t.finalCta.joinClass}</span>
                   </a>
@@ -754,28 +754,28 @@ export default function App() {
       {/* SOLID LOWER SECTIONS */}
       <main className="relative z-30 border-t border-[#E2D9C8] bg-[#FFFFFF]">
         {/* Educator Background Ledger */}
-        <section id="educator-profile" className="snap-section border-b border-[#E2D9C8] bg-[#FAF8F5] py-20">
-          <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-12">
-            <div className="lg:col-span-5">
+        <section id="educator-profile" className="snap-section border-b border-[#E2D9C8] bg-[#FAF8F5] py-12 sm:py-16 lg:py-20">
+          <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:gap-12 sm:px-6 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-5">
               <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#7A5A12]">
                 {t.profileSection.eyebrow}
               </p>
               <FadeContent
                 as="h2"
                 text={t.profileSection.heading}
-                className="font-display mt-2 block text-3xl font-bold leading-snug text-[#0D3B66]"
+                className="font-display mt-2 block text-2xl font-bold leading-snug text-[#0D3B66] sm:text-3xl"
               />
-              <p className="mt-4 text-base leading-relaxed text-[#4B586B]">
+              <p className="mt-3 text-sm leading-relaxed text-[#4B586B] sm:mt-4 sm:text-base">
                 {t.profileSection.bio}
               </p>
 
-              <div className="mt-7 grid grid-cols-3 gap-4 border-t border-[#E2D9C8] pt-5">
+              <div className="mt-6 grid grid-cols-3 gap-3 border-t border-[#E2D9C8] pt-5 sm:mt-7 sm:gap-4">
                 {t.profileSection.stats.map((stat) => (
                   <div key={stat.label} className="min-w-0">
-                    <div className="font-mono-code text-2xl font-bold text-[#0D3B66]">
+                    <div className="font-mono-code text-xl font-bold text-[#0D3B66] sm:text-2xl">
                       <CountUp from={stat.from} to={stat.to} suffix={stat.suffix ?? ''} />
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-[#6E7A8A]">
+                    <div className="mt-0.5 text-[11px] font-medium leading-snug text-[#6E7A8A]">
                       {stat.label}
                     </div>
                   </div>
@@ -783,7 +783,7 @@ export default function App() {
               </div>
             </div>
 
-            <div data-reveal="up" className="lg:col-span-7">
+            <div data-reveal="up" className="min-w-0 lg:col-span-7">
               <dl className="divide-y divide-[#E2D9C8] border-y border-[#E2D9C8]">
                 {t.profileSection.credentials.map((cred, idx) => (
                   <div
@@ -795,7 +795,7 @@ export default function App() {
                     <dt className="text-xs font-semibold text-[#6E7A8A] uppercase sm:col-span-4">
                       {cred.label}
                     </dt>
-                    <dd className="sm:col-span-8">
+                    <dd className="min-w-0 sm:col-span-8">
                       <div className="font-display text-base font-bold text-[#0D3B66]">
                         {cred.title}
                       </div>
@@ -809,7 +809,7 @@ export default function App() {
         </section>
 
         {/* Public Learning Materials (Hairline Editorial Grid) */}
-        <section id="open-materials" className="snap-section mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <section id="open-materials" className="snap-section mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
           <div className="max-w-2xl">
             <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#7A5A12]">
               {t.materialsSection.eyebrow}
@@ -817,12 +817,12 @@ export default function App() {
             <FadeContent
               as="h2"
               text={t.materialsSection.heading}
-              className="font-display mt-2 block text-3xl font-bold text-[#0D3B66]"
+              className="font-display mt-2 block text-2xl font-bold text-[#0D3B66] sm:text-3xl"
             />
-            <ScrollReveal text={t.materialsSection.subheading} className="mt-3 text-base text-[#4B586B]" />
+            <ScrollReveal text={t.materialsSection.subheading} className="mt-3 text-sm text-[#4B586B] sm:text-base" />
           </div>
 
-          <div className="mt-10 grid gap-8 md:grid-cols-3">
+          <div className="mt-8 grid gap-5 sm:mt-10 sm:gap-8 md:grid-cols-3">
             {displayedMaterials.map((item) => (
               <SpotlightCard
                 key={item.id}
@@ -854,26 +854,26 @@ export default function App() {
         </section>
 
         {/* Workspace Architecture Grid */}
-        <section id="workspace-overview" className="snap-section border-t border-[#E2D9C8] bg-[#FAF8F5] py-20">
-          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-12">
-            <div className="lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
+        <section id="workspace-overview" className="snap-section border-t border-[#E2D9C8] bg-[#FAF8F5] py-12 sm:py-16 lg:py-20">
+          <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:gap-10 sm:px-6 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
               <p className="font-mono-code text-xs font-bold tracking-[0.12em] text-[#7A5A12]">
                 {t.workspaceSection.eyebrow}
               </p>
               <FadeContent
                 as="h2"
                 text={t.workspaceSection.heading}
-                className="font-display mt-2 block text-3xl font-bold text-[#0D3B66]"
+                className="font-display mt-2 block text-2xl font-bold text-[#0D3B66] sm:text-3xl"
               />
-              <ScrollReveal text={t.workspaceSection.subheading} className="mt-3 text-base text-[#4B586B]" />
+              <ScrollReveal text={t.workspaceSection.subheading} className="mt-3 text-sm text-[#4B586B] sm:text-base" />
             </div>
 
-            <div className="grid gap-5 sm:grid-cols-2 lg:col-span-7">
+            <div className="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:col-span-7">
               {t.workspaceSection.cards.map((card, cardIdx) => (
                 <a
                   key={card.title}
                   href={getWorkspaceUrl(WORKSPACE_CARD_ROUTES[cardIdx] ?? '/teacher/dashboard')}
-                  className="group block rounded-2xl border border-[#E2D9C8] bg-white p-6 shadow-xs transition-colors hover:border-[#0D3B66]"
+                  className="group block min-w-0 rounded-2xl border border-[#E2D9C8] bg-white p-6 shadow-xs transition-colors hover:border-[#0D3B66]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 text-xs">
@@ -882,9 +882,9 @@ export default function App() {
                       </span>
                       <span className="font-semibold text-[#4B586B] uppercase">{card.tag}</span>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-[#6E7A8A] transition-colors group-hover:text-[#0D3B66]" />
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-[#6E7A8A] transition-colors group-hover:text-[#0D3B66]" />
                   </div>
-                  <h3 className="font-display mt-2.5 text-lg font-bold text-[#0D3B66] group-hover:underline">
+                  <h3 className="font-display mt-2.5 break-words text-lg font-bold text-[#0D3B66] group-hover:underline">
                     {card.title}
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{card.desc}</p>
@@ -895,7 +895,7 @@ export default function App() {
         </section>
 
         {/* Footer */}
-        <footer id="site-footer" className="border-t border-[#E2D9C8] bg-[#0D3B66] py-10 text-[#F6E8D2]">
+        <footer id="site-footer" className="border-t border-[#E2D9C8] bg-[#0D3B66] py-8 text-[#F6E8D2] sm:py-10">
           <div
             className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center sm:px-6"
           >

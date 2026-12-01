@@ -100,7 +100,13 @@ html.reveal-ready [data-reveal][data-revealed='true'] {
 }
 
 .snap-section {
-  scroll-margin-top: 4rem;
+  scroll-margin-top: 3.75rem;
+}
+
+@media (min-width: 1024px) {
+  .snap-section {
+    scroll-margin-top: 4rem;
+  }
 }
 
 .blur-word {

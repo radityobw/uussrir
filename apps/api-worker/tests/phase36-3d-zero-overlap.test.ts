@@ -37,15 +37,21 @@ describe('Phase 36/37 Gate: Disjoint 3D Relief Layers & Dedicated Split-Column S
   it('isolates Logo3DStage into its own non-overlapping grid column in apps/portfolio', () => {
     const stageSrc = readRepo('apps/portfolio/src/components/Logo3DStage.tsx');
     const appSrc = readRepo('apps/portfolio/src/App.tsx');
+    const snapSrc = readRepo('apps/portfolio/src/hooks/useSmoothSectionSnap.ts');
 
     expect(stageSrc).toContain('relative h-full w-full');
     expect(stageSrc).toContain('ResizeObserver');
     expect(stageSrc).not.toContain('fixed inset-0');
+    expect(appSrc).toContain('relative z-10 h-[220px]');
+    expect(appSrc).toContain('lg:sticky');
+    expect(appSrc).not.toContain('sticky top-14 z-10 h-[38vh]');
     expect(appSrc).toContain('lg:grid-cols-12');
     expect(appSrc).toContain('lg:col-span-6');
     expect(appSrc).toContain('lg:order-2');
     expect(appSrc).toContain('lg:order-1');
     expect(appSrc).not.toContain('-mt-[100vh]');
     expect(appSrc).not.toMatch(/[\u2013\u2014]/);
+    expect(snapSrc).toContain('isDesktopSnapViewport');
+    expect(snapSrc).toContain('if (idx === 0) return 0');
   });
 });

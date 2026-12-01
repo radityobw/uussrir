@@ -33,8 +33,14 @@ const DEFAULT_PROVIDER_MODELS: Record<ByokProviderName, string> = {
 const GEMINI_DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 const GEMINI_MODEL_CACHE_TTL_MS = 60 * 60 * 1000;
 const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'];
+const GEMINI_RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+const OPENROUTER_RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
 const GEMINI_EXCLUDED_MODEL_RE =
   /embedding|imagen|veo|tts|aqa|robotics|computer-use|deep-research|nano-banana|native-audio|live|learnlm|pro-vision/i;
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 const geminiResolvedModelCache = new Map<string, { model: string; expiresAt: number }>();
 
@@ -312,7 +318,10 @@ export async function callByokCopilotText(
       if (!explicitModel) {
         setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
       }
-    } else if (initialRes.status === 404 || (initialRes.status === 400 && !explicitModel)) {
+    } else if (
+      GEMINI_RETRYABLE_STATUSES.has(initialRes.status) ||
+      (initialRes.status === 400 && !explicitModel)
+    ) {
       const discovered = await discoverGeminiGenerateModels({
         apiKey: params.apiKey,
         baseUrl: baseRoot,
@@ -330,7 +339,7 @@ export async function callByokCopilotText(
         if (res.status === 401 || res.status === 403) {
           throw new Error(`HTTP_${res.status}`);
         }
-        if (res.status === 404 || res.status === 429) {
+        if (GEMINI_RETRYABLE_STATUSES.has(res.status)) {
           lastErrorStatus = res.status;
           continue;
         }
@@ -349,6 +358,30 @@ export async function callByokCopilotText(
         setCachedGeminiModel(baseRoot, params.apiKey, candidate);
         succeeded = true;
         break;
+      }
+      if (!succeeded && initialRes.status === 503 && (lastErrorStatus === 503 || lastErrorStatus === 429)) {
+        if (!params.fetchImpl) {
+          await sleepMs(350);
+        }
+        const retryRes = await invokeGemini(initialModel);
+        if (retryRes.ok) {
+          const retryData = (await retryRes.json()) as GeminiGenerateResponse;
+          const retryText = extractGeminiCandidateText(retryData);
+          if (cleanAiOutputText(retryText)) {
+            rawText = retryText;
+            inputTokens = retryData.usageMetadata?.promptTokenCount ?? inputTokens;
+            outputTokens = retryData.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
+            resolvedModel = initialModel;
+            if (!explicitModel) {
+              setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+            }
+            succeeded = true;
+          }
+        } else if (retryRes.status === 401 || retryRes.status === 403) {
+          throw new Error(`HTTP_${retryRes.status}`);
+        } else {
+          lastErrorStatus = retryRes.status;
+        }
       }
       if (!succeeded) {
         throw new Error(`HTTP_${lastErrorStatus}`);
@@ -377,31 +410,45 @@ export async function callByokCopilotText(
       ...history.map((m) => ({ role: m.role, content: m.text })),
       { role: 'user', content: params.userMessage },
     ];
-    const res = await fetchWithTimeout(
-      fetchImpl,
-      url,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model: resolvedModel,
-          max_tokens: maxTokens,
-          temperature: 0.35,
-          messages,
-        }),
-      },
-      timeoutMs
-    );
-    if (!res.ok) {
-      throw new Error(`HTTP_${res.status}`);
+    const canRetryOpenRouter =
+      params.provider === 'openrouter' &&
+      (resolvedModel === 'openrouter/free' || resolvedModel.endsWith(':free'));
+    const maxAttempts = canRetryOpenRouter ? 3 : 1;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const res = await fetchWithTimeout(
+        fetchImpl,
+        url,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: resolvedModel,
+            max_tokens: maxTokens,
+            temperature: 0.35,
+            messages,
+          }),
+        },
+        timeoutMs
+      );
+      if (canRetryOpenRouter && OPENROUTER_RETRYABLE_STATUSES.has(res.status) && attempt < maxAttempts - 1) {
+        if (!params.fetchImpl) {
+          await sleepMs(350);
+        }
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP_${res.status}`);
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      rawText = data.choices?.[0]?.message?.content ?? '';
+      inputTokens = data.usage?.prompt_tokens ?? inputTokens;
+      outputTokens = data.usage?.completion_tokens ?? estimateTokens(rawText);
+      break;
     }
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
-    rawText = data.choices?.[0]?.message?.content ?? '';
-    inputTokens = data.usage?.prompt_tokens ?? inputTokens;
-    outputTokens = data.usage?.completion_tokens ?? estimateTokens(rawText);
   }
 
   const sanitized = cleanAiOutputText(rawText);
@@ -462,6 +509,9 @@ export async function testByokProviderConnection(
     } else if (params.provider === 'gemini' && statusCode === 429) {
       detail =
         'Kuota sementara Google Gemini penuh (429). Tunggu sekitar 1 menit lalu klik Uji Koneksi lagi, atau periksa status proyek di Google AI Studio.';
+    } else if (statusCode === 503 || statusCode === 502 || statusCode === 504) {
+      detail =
+        'Server penyedia AI sedang padat sementara (503). Tunggu beberapa detik lalu klik Uji Koneksi lagi; mode standar sekolah tetap aktif.';
     } else if (statusCode === 404) {
       detail =
         'Model AI pada layanan ini tidak tersedia (404). Periksa kembali proyek atau pengaturan layanan AI Anda. Mode standar sekolah tetap aktif.';

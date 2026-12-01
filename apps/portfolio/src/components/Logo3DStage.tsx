@@ -224,11 +224,11 @@ export default function Logo3DStage({ scrollProgressRef, scrollVelocityRef, redu
 
   if (fallbackMode) {
     return (
-      <div className="pointer-events-none relative flex h-full w-full items-center justify-center overflow-hidden p-6">
+      <div className="pointer-events-none relative flex h-full w-full items-center justify-center overflow-hidden p-4 sm:p-6">
         <img
           src="/assets/uussrir-logo.png"
           alt="Uus Sri Rahayuningsih, S.Pd. Emblem"
-          className="h-44 w-44 object-contain drop-shadow-xl sm:h-56 sm:w-56 lg:h-72 lg:w-72"
+          className="h-36 w-36 object-contain drop-shadow-xl sm:h-48 sm:w-48 lg:h-72 lg:w-72"
         />
       </div>
     );
@@ -238,14 +238,14 @@ export default function Logo3DStage({ scrollProgressRef, scrollVelocityRef, redu
     <div className="relative h-full w-full overflow-hidden">
       {/* Instant LCP Poster crossfades cleanly once GLB is ready */}
       <div
-        className={`pointer-events-none absolute inset-0 flex items-center justify-center p-6 transition-opacity duration-500 ${
+        className={`pointer-events-none absolute inset-0 flex items-center justify-center p-4 sm:p-6 transition-opacity duration-500 ${
           ready ? 'opacity-0' : 'opacity-100'
         }`}
       >
         <img
           src="/assets/uussrir-logo.png"
           alt="Uus Teaching Workspace Emblem"
-          className="h-44 w-44 object-contain opacity-90 sm:h-56 sm:w-56 lg:h-72 lg:w-72"
+          className="h-36 w-36 object-contain opacity-90 sm:h-48 sm:w-48 lg:h-72 lg:w-72"
         />
       </div>
 
