@@ -112,8 +112,23 @@ const WordWorkspaceView = lazyWithRetry(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex min-h-[180px] items-center justify-center rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6 text-xs font-medium text-[#4B586B]">
-      Memuat halaman...
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6 text-xs font-medium text-[#4B586B]"
+    >
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcSet="/assets/uussrir-logo-blender.svg" />
+        <img
+          src="/assets/uussrir-loading.gif"
+          alt="Memuat halaman"
+          width={88}
+          height={88}
+          decoding="async"
+          className="h-[88px] w-[88px] object-contain"
+        />
+      </picture>
+      <span>Memuat halaman...</span>
     </div>
   );
 }
@@ -1082,11 +1097,10 @@ export default function App() {
                         }
                       }}
                       title={compact ? item.label : undefined}
-                      className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-                        isActive
+                      className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${isActive
                           ? 'bg-[#0D3B66] text-white'
                           : 'text-[#4B586B] hover:bg-[#F2EDE4] hover:text-[#0D3B66]'
-                      }`}
+                        }`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
                       {!compact && <span>{item.label}</span>}
@@ -1104,9 +1118,8 @@ export default function App() {
       <div className="flex h-screen overflow-hidden bg-[#FAF8F5]">
         {/* Desktop Sidebar */}
         <aside
-          className={`border-r border-[#E2D9C8] bg-[#FFFFFF] transition-all ${
-            sidebarOpen ? 'w-64' : 'w-16'
-          } hidden shrink-0 flex-col justify-between overflow-y-auto p-3 md:flex`}
+          className={`border-r border-[#E2D9C8] bg-[#FFFFFF] transition-all ${sidebarOpen ? 'w-64' : 'w-16'
+            } hidden shrink-0 flex-col justify-between overflow-y-auto p-3 md:flex`}
         >
           <div>
             <div className="flex items-center gap-2.5 px-2 py-2">
@@ -1230,11 +1243,10 @@ export default function App() {
                   type="button"
                   title="Buka atau tutup Asisten Mengajar (Pintasan: Ctrl+L)"
                   onClick={() => setCopilotOpen((v) => !v)}
-                  className={`flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors ${
-                    copilotOpen
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors ${copilotOpen
                       ? 'bg-[#0D3B66] text-white'
                       : 'border border-[#C79A3A] bg-[#FEF6E2] text-[#7A5A12] hover:bg-[#F6E8D2]'
-                  }`}
+                    }`}
                 >
                   <Sparkles className="h-4 w-4 shrink-0 text-[#C79A3A]" />
                   <span>Asisten AI</span>
@@ -1245,54 +1257,54 @@ export default function App() {
 
           <main className="@container flex-1 overflow-y-auto overflow-x-hidden p-4 pb-24 sm:p-6 md:pb-6">
             <div className="mx-auto min-w-0 max-w-6xl space-y-6">
-            {navNotice && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#C79A3A]/50 bg-[#FEF6E2] px-4 py-3 text-xs font-medium text-[#7A5A12]">
-                <span>{navNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => setNavNotice(null)}
-                  className="cursor-pointer font-semibold underline"
-                >
-                  Tutup
-                </button>
-              </div>
-            )}
-
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <TabTransition activeKey={route}>
-                <div key={`ws-rev-${workspaceRevision}`} className="contents">
-                  {route === '/teacher/materials' ? (
-                    <MaterialsVault onOpenWordStudio={() => navigate('/teacher/word')} />
-                  ) : route === '/teacher/forms' ? (
-                    <FormsBuilderView
-                      onOpenBulkImport={() => {
-                        setOpenBulkImportNext(true);
-                        navigate('/teacher/students');
-                      }}
-                    />
-                  ) : route === '/teacher/assessments' ? (
-                    <AssessmentLiveView />
-                  ) : route === '/teacher/rpm' ? (
-                    <RpmBuilderView onOpenWordStudio={() => navigate('/teacher/word')} />
-                  ) : route === '/teacher/word' ? (
-                    <WordWorkspaceView />
-                  ) : route === '/teacher/students' ? (
-                    <StudentsClassesView
-                      openBulkInitially={openBulkImportNext}
-                      onBulkConsumed={() => setOpenBulkImportNext(false)}
-                    />
-                  ) : route === '/teacher/grades' ? (
-                    <GradebookView />
-                  ) : route === '/teacher/trash' ? (
-                    <SmartTrashView />
-                  ) : route === '/teacher/settings' ? (
-                    <AccountSettingsView />
-                  ) : (
-                    <TeacherDashboardView onNavigate={navigate} />
-                  )}
+              {navNotice && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#C79A3A]/50 bg-[#FEF6E2] px-4 py-3 text-xs font-medium text-[#7A5A12]">
+                  <span>{navNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setNavNotice(null)}
+                    className="cursor-pointer font-semibold underline"
+                  >
+                    Tutup
+                  </button>
                 </div>
-              </TabTransition>
-            </Suspense>
+              )}
+
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <TabTransition activeKey={route}>
+                  <div key={`ws-rev-${workspaceRevision}`} className="contents">
+                    {route === '/teacher/materials' ? (
+                      <MaterialsVault onOpenWordStudio={() => navigate('/teacher/word')} />
+                    ) : route === '/teacher/forms' ? (
+                      <FormsBuilderView
+                        onOpenBulkImport={() => {
+                          setOpenBulkImportNext(true);
+                          navigate('/teacher/students');
+                        }}
+                      />
+                    ) : route === '/teacher/assessments' ? (
+                      <AssessmentLiveView />
+                    ) : route === '/teacher/rpm' ? (
+                      <RpmBuilderView onOpenWordStudio={() => navigate('/teacher/word')} />
+                    ) : route === '/teacher/word' ? (
+                      <WordWorkspaceView />
+                    ) : route === '/teacher/students' ? (
+                      <StudentsClassesView
+                        openBulkInitially={openBulkImportNext}
+                        onBulkConsumed={() => setOpenBulkImportNext(false)}
+                      />
+                    ) : route === '/teacher/grades' ? (
+                      <GradebookView />
+                    ) : route === '/teacher/trash' ? (
+                      <SmartTrashView />
+                    ) : route === '/teacher/settings' ? (
+                      <AccountSettingsView />
+                    ) : (
+                      <TeacherDashboardView onNavigate={navigate} />
+                    )}
+                  </div>
+                </TabTransition>
+              </Suspense>
             </div>
           </main>
         </div>
@@ -1328,9 +1340,8 @@ export default function App() {
                   key={item.route}
                   type="button"
                   onClick={() => navigate(item.route)}
-                  className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${
-                    active ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
-                  }`}
+                  className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${active ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
+                    }`}
                 >
                   <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#D65A71]' : ''}`} />
                   <span className="truncate">{item.label}</span>
@@ -1342,9 +1353,8 @@ export default function App() {
               onClick={() => setMobileNavOpen((v) => !v)}
               aria-expanded={mobileNavOpen}
               aria-label="Buka menu lainnya"
-              className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${
-                mobileNavOpen || !MOBILE_BOTTOM_ROUTES.has(route) ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
-              }`}
+              className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${mobileNavOpen || !MOBILE_BOTTOM_ROUTES.has(route) ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
+                }`}
             >
               <Menu className="h-4 w-4 shrink-0" />
               <span className="truncate">Lainnya</span>
@@ -1396,8 +1406,8 @@ export default function App() {
                   const cleanQuery = cmdQuery.trim().toLowerCase();
                   const matches = cleanQuery
                     ? QUICK_MENU_ITEMS.filter((item) =>
-                        `${item.title} ${item.hint}`.toLowerCase().includes(cleanQuery)
-                      )
+                      `${item.title} ${item.hint}`.toLowerCase().includes(cleanQuery)
+                    )
                     : QUICK_MENU_ITEMS;
                   const showAiToggle =
                     !cleanQuery || 'buka tutup asisten mengajar ai panel kanan'.includes(cleanQuery);
@@ -1504,18 +1514,16 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('/student/dashboard')}
-                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold ${
-                  route === '/student/dashboard' ? 'bg-[#0D3B66] text-white' : 'border border-[#E2D9C8] text-[#0D3B66]'
-                }`}
+                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold ${route === '/student/dashboard' ? 'bg-[#0D3B66] text-white' : 'border border-[#E2D9C8] text-[#0D3B66]'
+                  }`}
               >
                 Beranda
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/student/materials')}
-                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold ${
-                  route === '/student/materials' ? 'bg-[#0D3B66] text-white' : 'border border-[#E2D9C8] text-[#0D3B66]'
-                }`}
+                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold ${route === '/student/materials' ? 'bg-[#0D3B66] text-white' : 'border border-[#E2D9C8] text-[#0D3B66]'
+                  }`}
               >
                 Materi Belajar
               </button>
@@ -1564,9 +1572,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('/student/dashboard')}
-              className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${
-                route === '/student/dashboard' ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
-              }`}
+              className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${route === '/student/dashboard' ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
+                }`}
             >
               <LayoutDashboard className={`h-4 w-4 shrink-0 ${route === '/student/dashboard' ? 'text-[#D65A71]' : ''}`} />
               <span className="truncate">Beranda</span>
@@ -1574,9 +1581,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('/student/materials')}
-              className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${
-                route === '/student/materials' ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
-              }`}
+              className={`flex min-h-[56px] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${route === '/student/materials' ? 'text-[#0D3B66]' : 'text-[#6E7A8A]'
+                }`}
             >
               <FolderOpen className={`h-4 w-4 shrink-0 ${route === '/student/materials' ? 'text-[#D65A71]' : ''}`} />
               <span className="truncate">Materi</span>

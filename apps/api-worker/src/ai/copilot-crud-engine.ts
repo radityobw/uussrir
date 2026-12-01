@@ -1928,23 +1928,36 @@ export async function executeTier0Tool(params: {
     case 'test_email_delivery': {
       const ownerUser = actorId ? await store.findUserById(actorId) : null;
       const recipient = ownerUser?.email || 'uus@uussrir.my.id';
-      const sent = email
-        ? await email.send({
-          to: recipient,
-          subject: 'Uji Pengiriman Email - Uus Teaching Workspace',
-          text: 'Pengiriman notifikasi email dari Uus Teaching Workspace berfungsi normal.',
-          html: '<p>Pengiriman notifikasi email dari <strong>Uus Teaching Workspace</strong> berfungsi normal.</p>',
-        })
-        : { messageId: 'preview-local' };
-      return {
-        toolName,
-        materialsCount: 1,
-        actionRoute: '/teacher/settings',
-        reply: sanitizeCopilotMarkdown(
-          `Uji pengiriman email selesai (${env?.EMAIL_DRIVER === 'memory' ? 'mode pratinjau sekolah' : `terkirim ke ${recipient}`}, ID: ${sent.messageId}).${attachmentSummary}`
-        ),
-        data: { messageId: sent.messageId },
-      };
+      try {
+        const sent = email
+          ? await email.send({
+            to: recipient,
+            subject: 'Uji Pengiriman Email - Uus Teaching Workspace',
+            text: 'Pengiriman notifikasi email dari Uus Teaching Workspace berfungsi normal.',
+            html: '<p>Pengiriman notifikasi email dari <strong>Uus Teaching Workspace</strong> berfungsi normal.</p>',
+          })
+          : { messageId: 'preview-local' };
+        return {
+          toolName,
+          materialsCount: 1,
+          actionRoute: '/teacher/settings',
+          reply: sanitizeCopilotMarkdown(
+            `Uji pengiriman email selesai (${env?.EMAIL_DRIVER === 'memory' ? 'mode pratinjau sekolah' : `terkirim ke ${recipient}`}, ID: ${sent.messageId}).${attachmentSummary}`
+          ),
+          data: { ok: true, messageId: sent.messageId },
+        };
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'email_failed';
+        return {
+          toolName,
+          materialsCount: 0,
+          actionRoute: '/teacher/settings',
+          reply: sanitizeCopilotMarkdown(
+            `Uji pengiriman email belum berhasil. Pastikan alamat pengirim sudah terverifikasi pada layanan email sekolah.${attachmentSummary}`
+          ),
+          data: { ok: false, error: reason },
+        };
+      }
     }
     case 'list_materials':
     default: {

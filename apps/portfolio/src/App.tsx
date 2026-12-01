@@ -555,7 +555,27 @@ export default function App() {
         <div className="mx-auto max-w-7xl lg:grid lg:grid-cols-12 lg:items-start lg:gap-8 lg:px-6">
           {/* Dedicated 3D Stage Column (top studio band on mobile, sticky right 6-col pane on desktop) */}
           <div className="sticky top-14 z-10 h-[38vh] w-full overflow-hidden border-b border-[#E2D9C8] bg-[#FAF8F5] lg:order-2 lg:col-span-6 lg:top-16 lg:h-[calc(100vh-4rem)] lg:border-b-0">
-            <Suspense fallback={<div className="h-full w-full" />}>
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex h-full w-full flex-col items-center justify-center gap-2 p-6"
+                >
+                  <picture>
+                    <source media="(prefers-reduced-motion: reduce)" srcSet="/assets/uussrir-logo-blender.svg" />
+                    <img
+                      src="/assets/uussrir-loading.gif"
+                      alt="Memuat tampilan 3D Uus Teaching Workspace"
+                      width={112}
+                      height={112}
+                      decoding="async"
+                      className="h-28 w-28 object-contain"
+                    />
+                  </picture>
+                </div>
+              }
+            >
               <Logo3DStage
                 scrollProgressRef={scrollProgressRef}
                 scrollVelocityRef={scrollVelocityRef}

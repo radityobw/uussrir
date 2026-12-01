@@ -232,6 +232,8 @@ export function translateAuditAction(action: string): string {
       return 'Menyegarkan cache halaman publik sekolah';
     case 'EMAIL_DELIVERY_TESTED':
       return 'Menguji pengiriman notifikasi email';
+    case 'EMAIL_DELIVERY_TEST_FAILED':
+      return 'Pengiriman email uji coba belum berhasil';
     default:
       return 'Aktivitas keamanan ruang kerja';
   }

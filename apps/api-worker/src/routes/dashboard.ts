@@ -268,12 +268,36 @@ export function registerDashboardRoutes(
     if (denied) return denied;
 
     const recipient = auth.user.email || 'uus@uussrir.my.id';
-    const delivery = await deps.adapters.email.send({
-      to: recipient,
-      subject: 'Uji Pengiriman Email - Uus Teaching Workspace',
-      text: 'Pengiriman notifikasi email dari Uus Teaching Workspace berfungsi normal.',
-      html: '<p>Pengiriman notifikasi email dari <strong>Uus Teaching Workspace</strong> berfungsi normal.</p>',
-    });
+    let delivery: { messageId: string };
+    try {
+      delivery = await deps.adapters.email.send({
+        to: recipient,
+        subject: 'Uji Pengiriman Email - Uus Teaching Workspace',
+        text: 'Pengiriman notifikasi email dari Uus Teaching Workspace berfungsi normal.',
+        html: '<p>Pengiriman notifikasi email dari <strong>Uus Teaching Workspace</strong> berfungsi normal.</p>',
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'unknown';
+      await deps.store.appendAuditLog({
+        workspaceId: auth.user.workspaceId,
+        actorType: 'owner',
+        actorId: auth.user.id,
+        action: 'EMAIL_DELIVERY_TEST_FAILED',
+        resourceType: 'email',
+        resourceId: null,
+        metadata: { reason },
+      });
+      return problemJson(
+        c,
+        createProblem({
+          status: 502,
+          code: 'EMAIL_DELIVERY_FAILED',
+          title: 'Pengiriman Email Gagal',
+          detail:
+            'Email uji coba belum dapat dikirim. Pastikan alamat pengirim sudah terverifikasi di layanan email dan kunci akses masih aktif.',
+        })
+      );
+    }
 
     await deps.store.appendAuditLog({
       workspaceId: auth.user.workspaceId,
