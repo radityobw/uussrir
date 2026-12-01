@@ -375,7 +375,8 @@ export function GradebookView() {
       await uploadFileToPresignedUrl(
         init.putUrl,
         file,
-        file.type || (kind === 'photo' ? 'image/png' : 'audio/mpeg')
+        file.type || (kind === 'photo' ? 'image/png' : 'audio/mpeg'),
+        init.fileId
       );
       const headerSlice = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
       const sampleBase64 = btoa(String.fromCharCode(...headerSlice));

@@ -291,7 +291,7 @@ export function AcademicCalendarPanel({
         sizeBytes: file.size || 256,
         category,
       });
-      await uploadFileToPresignedUrl(init.putUrl, file, mimeType);
+      await uploadFileToPresignedUrl(init.putUrl, file, mimeType, init.fileId);
       const buf = new Uint8Array(await file.slice(0, 64).arrayBuffer());
       let bin = '';
       for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);

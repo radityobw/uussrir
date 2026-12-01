@@ -237,6 +237,8 @@ function getFriendlyActionTitle(toolName: string): string {
       return 'Hapus sesi obrolan';
     case 'get_system_runtime_status':
       return 'Cek status penyimpanan dan sistem';
+    case 'test_storage_connection':
+      return 'Uji koneksi penyimpanan berkas';
     case 'bulk_delete':
       return 'Pindahkan beberapa item ke Tempat Sampah';
     default:
@@ -1124,7 +1126,7 @@ export function AiCopilotDock({
             sizeBytes: att.sizeBytes,
             category: toUploadCategory(att.file, att.kind),
           });
-          await uploadFileToPresignedUrl(init.putUrl, att.file, att.mimeType);
+          await uploadFileToPresignedUrl(init.putUrl, att.file, att.mimeType, init.fileId);
           const headerSlice = new Uint8Array(await att.file.slice(0, 4096).arrayBuffer());
           const sampleBase64 = btoa(String.fromCharCode(...headerSlice));
           await completeUploadApi({

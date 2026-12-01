@@ -496,7 +496,8 @@ export function MaterialsVault({
           await uploadFileToPresignedUrl(
             init.putUrl,
             selectedFile,
-            selectedFile.type || 'application/pdf'
+            selectedFile.type || 'application/pdf',
+            init.fileId
           );
 
           const headerSlice = new Uint8Array(await selectedFile.slice(0, 4096).arrayBuffer());

@@ -25,6 +25,7 @@ import {
   pushOfflineSyncApi,
   setupMfaApi,
   testAiProviderApi,
+  testStorageConnectionApi,
   upsertAiProviderApi,
   verifyMfaApi,
   type AiProviderConfigDto,
@@ -210,6 +211,8 @@ export function translateAuditAction(action: string): string {
       return 'Asisten AI menghapus kalender akademik';
     case 'AI_PROVIDER_TESTED':
       return 'Menguji koneksi layanan AI pribadi';
+    case 'STORAGE_CONNECTION_TESTED':
+      return 'Menguji koneksi penyimpanan berkas awan';
     default:
       return 'Aktivitas keamanan ruang kerja';
   }
@@ -257,6 +260,7 @@ export function AccountSettingsView() {
   const [activeTab, setActiveTab] = useState<'security' | 'offline' | 'ai_logs'>('security');
   const [auditLogs, setAuditLogs] = useState<AuditLogItemDto[]>([]);
   const [runtimeStatus, setRuntimeStatus] = useState<SystemRuntimeStatusDto | null>(null);
+  const [testingStorage, setTestingStorage] = useState(false);
   const runtimeLabel = getRuntimeShellLabel(detectRuntimeShell());
 
   const refreshState = async () => {
@@ -473,6 +477,29 @@ export function AccountSettingsView() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menguji koneksi layanan AI.');
     } finally {
       setTestingProviderId(null);
+    }
+  };
+
+  const handleTestStorageConnection = async () => {
+    setErrorMsg(null);
+    setNotice(null);
+    if (offlineMode) {
+      setNotice('Pengujian koneksi penyimpanan berkas memerlukan koneksi ke server.');
+      return;
+    }
+    setTestingStorage(true);
+    try {
+      const res = await testStorageConnectionApi();
+      if (res.reachable) {
+        setNotice(res.detail);
+      } else {
+        setErrorMsg(res.detail);
+      }
+      void refreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menguji koneksi penyimpanan berkas.');
+    } finally {
+      setTestingStorage(false);
     }
   };
 
@@ -1055,11 +1082,21 @@ export function AccountSettingsView() {
               Status Penyimpanan &amp; Kesiapan Ruang Kerja
             </h2>
           </div>
-          <span className="text-[11px] font-medium text-[#6E7A8A]">
-            {runtimeStatus
-              ? `Diperiksa ${new Date(runtimeStatus.checkedAt).toLocaleTimeString('id-ID')}`
-              : 'Menunggu koneksi server'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-[#6E7A8A]">
+              {runtimeStatus
+                ? `Diperiksa ${new Date(runtimeStatus.checkedAt).toLocaleTimeString('id-ID')}`
+                : 'Menunggu koneksi server'}
+            </span>
+            <button
+              type="button"
+              disabled={testingStorage}
+              onClick={() => void handleTestStorageConnection()}
+              className="cursor-pointer rounded-lg border border-[#0D3B66]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA] disabled:opacity-55"
+            >
+              {testingStorage ? 'Menguji...' : 'Uji Penyimpanan'}
+            </button>
+          </div>
         </div>
         <div className="mt-3 grid gap-3 @xl:grid-cols-3">
           <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">

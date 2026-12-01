@@ -369,6 +369,7 @@ export function registerAiRoutes(
     const tier0 = await executeTier0Tool({
       store: deps.store,
       cache: deps.adapters.cache,
+      storage: deps.adapters.storage,
       env: deps.env,
       workspaceId: auth.user.workspaceId,
       toolName: TIER_0_READ_TOOLS.has(tool) ? tool : 'list_materials',

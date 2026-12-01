@@ -95,4 +95,21 @@ export class MemoryS3StorageAdapter implements S3StorageAdapter {
   async deleteObject(key: string): Promise<void> {
     this.objects.delete(key);
   }
+
+  async putObject(params: {
+    key: string;
+    bytes: Uint8Array;
+    contentType: string;
+  }): Promise<{ ok: boolean; statusCode: number; errorCode?: string; detail?: string }> {
+    this.putObjectBytes(params.key, params.bytes, params.contentType);
+    return { ok: true, statusCode: 200 };
+  }
+
+  async checkStorageHealth(): Promise<{ ok: boolean; statusCode: number; errorCode?: string; detail: string }> {
+    return {
+      ok: true,
+      statusCode: 200,
+      detail: 'Penyimpanan sementara lokal aktif.',
+    };
+  }
 }

@@ -39,6 +39,12 @@ export interface S3StorageAdapter {
   headObject(key: string): Promise<{ sizeBytes: number; contentType?: string } | null>;
   getObjectRange(key: string, startByte: number, endByte: number): Promise<Uint8Array | null>;
   deleteObject(key: string): Promise<void>;
+  putObject?(params: {
+    key: string;
+    bytes: Uint8Array;
+    contentType: string;
+  }): Promise<{ ok: boolean; statusCode: number; errorCode?: string; detail?: string }>;
+  checkStorageHealth?(): Promise<{ ok: boolean; statusCode: number; errorCode?: string; detail: string }>;
 }
 
 export interface EmbeddingAdapter {

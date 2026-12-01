@@ -540,6 +540,71 @@ export function createApp(deps: AppDependencies) {
     });
   });
 
+  // Same-origin fallback streaming upload proxy when direct cross-origin PUT to cloud storage is blocked by browser/CORS/network
+  app.put('/api/v1/uploads/:fileId/content', async (c) => {
+    const auth = await requireSession(c, store);
+    if (auth instanceof Response) return auth;
+
+    const fileId = c.req.param('fileId');
+    const file = await store.findFileById(auth.user.workspaceId, fileId);
+    if (!file || file.workspaceId !== auth.user.workspaceId) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 404,
+          code: 'FILE_RECORD_NOT_FOUND',
+          title: 'Metadata File Tidak Ditemukan',
+          detail: 'Pastikan permintaan unggah sudah dimulai sebelum mengirim isi berkas.',
+        })
+      );
+    }
+
+    const rawBuf = new Uint8Array(await c.req.arrayBuffer());
+    if (rawBuf.byteLength > 25 * 1024 * 1024) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 413,
+          code: 'FILE_TOO_LARGE',
+          title: 'Ukuran File Melebihi Batas',
+          detail: 'Maksimal 25 MB per file.',
+        })
+      );
+    }
+
+    if (!deps.adapters.storage.putObject) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 501,
+          code: 'STORAGE_PROXY_UNSUPPORTED',
+          title: 'Pengunggahan Proksi Tidak Tersedia',
+          detail: 'Adaptor penyimpanan aktif belum mendukung pengiriman langsung melalui server.',
+        })
+      );
+    }
+
+    const contentType = c.req.header('content-type') || file.mimeType || 'application/octet-stream';
+    const result = await deps.adapters.storage.putObject({
+      key: file.storageKey,
+      bytes: rawBuf,
+      contentType,
+    });
+    if (!result.ok) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 502,
+          code: result.errorCode ?? 'STORAGE_UPLOAD_FAILED',
+          title: 'Penyimpanan Awan Menolak Berkas',
+          detail: result.detail ?? `Layanan penyimpanan awan menolak berkas (kode ${result.statusCode}).`,
+        })
+      );
+    }
+
+    return c.json({ ok: true, sizeBytes: rawBuf.byteLength, via: 'same_origin_proxy' });
+  });
+
   // Local demo storage endpoint (proxied via same-origin /api/v1/local-storage when MemoryS3StorageAdapter is active)
   if (deps.adapters.storage instanceof MemoryS3StorageAdapter) {
     const memoryStorage = deps.adapters.storage;

@@ -629,7 +629,7 @@ export function WordProcessorEditor({
         sizeBytes: file.size,
         category: 'image',
       });
-      await uploadFileToPresignedUrl(init.putUrl, file, file.type);
+      await uploadFileToPresignedUrl(init.putUrl, file, file.type, init.fileId);
       const completed = await completeUploadApi({ fileId: init.fileId, objectKey: init.objectKey });
       const signed = await getRpmAssetUrlApi(completed.file.id);
       let imgUrl = signed.url;

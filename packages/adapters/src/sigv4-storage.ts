@@ -32,6 +32,15 @@ function compareCodePoint(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function parseS3XmlError(bodyText: string): { code?: string; message?: string } {
+  const codeMatch = bodyText.match(/<Code>([^<]+)<\/Code>/i);
+  const msgMatch = bodyText.match(/<Message>([^<]+)<\/Message>/i);
+  return {
+    code: codeMatch?.[1]?.trim(),
+    message: msgMatch?.[1]?.trim(),
+  };
+}
+
 function buildCanonicalQuery(params: Array<[string, string]>): string {
   return params
     .map(([k, v]) => [rfc3986Encode(k), rfc3986Encode(v)] as const)
@@ -140,14 +149,15 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
   }
 
   private async signedFetch(
-    method: 'HEAD' | 'GET' | 'DELETE',
+    method: 'HEAD' | 'GET' | 'PUT' | 'DELETE',
     key: string,
-    extraHeaders: Record<string, string> = {}
+    extraHeaders: Record<string, string> = {},
+    body?: Uint8Array
   ): Promise<Response> {
     const now = new Date();
     const { amzDate, shortDate } = formatAmzDates(now);
     const { host, baseOrigin, canonicalPath } = this.resolveTarget(key);
-    const payloadHash = sha256Hex('');
+    const payloadHash = body ? sha256Hex(body) : sha256Hex('');
     const scope = `${shortDate}/${this.region}/s3/aws4_request`;
 
     const headerMap: Record<string, string> = {
@@ -191,6 +201,7 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
     return this.fetchImpl(`${baseOrigin}${canonicalPath}`, {
       method,
       headers: reqHeaders,
+      ...(body !== undefined ? { body: new Uint8Array(body) } : {}),
     });
   }
 
@@ -256,5 +267,78 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
 
   async deleteObject(key: string): Promise<void> {
     await this.signedFetch('DELETE', key);
+  }
+
+  async putObject(params: {
+    key: string;
+    bytes: Uint8Array;
+    contentType: string;
+  }): Promise<{ ok: boolean; statusCode: number; errorCode?: string; detail?: string }> {
+    try {
+      const res = await this.signedFetch(
+        'PUT',
+        params.key,
+        { 'content-type': params.contentType || 'application/octet-stream' },
+        params.bytes
+      );
+      if (res.ok) {
+        return { ok: true, statusCode: res.status };
+      }
+      const rawErr = await res.text().catch(() => '');
+      const parsed = parseS3XmlError(rawErr);
+      return {
+        ok: false,
+        statusCode: res.status,
+        errorCode: parsed.code ?? `HTTP_${res.status}`,
+        detail:
+          parsed.message ??
+          `Penyimpanan awan menolak berkas (kode ${res.status}${parsed.code ? `: ${parsed.code}` : ''}). Periksa izin token bucket ${this.bucket}.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        statusCode: 502,
+        errorCode: 'STORAGE_NETWORK_ERROR',
+        detail: err instanceof Error ? err.message : 'Gagal menghubungi layanan penyimpanan awan.',
+      };
+    }
+  }
+
+  async checkStorageHealth(): Promise<{ ok: boolean; statusCode: number; errorCode?: string; detail: string }> {
+    if (this.accessKeyId.length !== 32 || this.secretAccessKey.length !== 64) {
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'INVALID_STORAGE_CREDENTIALS_FORMAT',
+        detail: `Format kunci R2 belum tepat (Access Key ID terbaca ${this.accessKeyId.length} karakter dan Secret Access Key ${this.secretAccessKey.length} karakter; token R2 memerlukan 32 dan 64 karakter hex dengan izin Object Read & Write di bucket ${this.bucket}).`,
+      };
+    }
+    try {
+      const res = await this.signedFetch('HEAD', '__uussrir_healthcheck__');
+      if (res.status === 200 || res.status === 404) {
+        return {
+          ok: true,
+          statusCode: res.status,
+          detail: `Koneksi penyimpanan awan aktif ke bucket ${this.bucket} dan kredensial valid.`,
+        };
+      }
+      const rawErr = await res.text().catch(() => '');
+      const parsed = parseS3XmlError(rawErr);
+      return {
+        ok: false,
+        statusCode: res.status,
+        errorCode: parsed.code ?? `HTTP_${res.status}`,
+        detail:
+          parsed.message ??
+          `Penyimpanan awan menolak akses (HTTP ${res.status}${parsed.code ? ` ${parsed.code}` : ''}). Pastikan Access Key ID (32 karakter) dan Secret Access Key (64 karakter) memiliki izin Object Read & Write untuk bucket ${this.bucket}.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        statusCode: 502,
+        errorCode: 'STORAGE_NETWORK_ERROR',
+        detail: err instanceof Error ? err.message : 'Gagal menghubungi layanan penyimpanan awan.',
+      };
+    }
   }
 }

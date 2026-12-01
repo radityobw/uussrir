@@ -112,6 +112,7 @@ export const TIER_1_REVERSIBLE_TOOLS = new Set<string>([
 export const TIER_0_READ_TOOLS = new Set<string>([
   'workspace_overview',
   'get_system_runtime_status',
+  'test_storage_connection',
   'list_materials',
   'list_folders',
   'list_academic_years',
@@ -218,6 +219,7 @@ export const COPILOT_TOOL_CATALOG: CopilotToolMeta[] = [
   { name: 'rename_ai_session', tier: 1, module: 'ai_sessions', label: 'Ubah Nama Sesi Obrolan', description: 'Mengganti judul ruang obrolan Asisten Mengajar.' },
   { name: 'delete_ai_session', tier: 2, module: 'ai_sessions', label: 'Hapus Sesi Obrolan', description: 'Menghapus ruang obrolan Asisten Mengajar yang dipilih.' },
   { name: 'get_system_runtime_status', tier: 0, module: 'settings', label: 'Cek Status Penyimpanan & Sistem', description: 'Memeriksa status penyimpanan data kelas, berkas materi, dan layanan AI.' },
+  { name: 'test_storage_connection', tier: 0, module: 'settings', label: 'Uji Koneksi Penyimpanan Berkas', description: 'Menguji apakah ruang penyimpanan awan berkas merespons dengan benar.' },
 ];
 
 export const AI_CHAT_SESSION_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -1305,6 +1307,11 @@ export function resolveCopilotIntent(params: {
 
   // Read / Overview commands (Tier 0)
   if (
+    /(?:uji|tes|test|cek)\s+(?:koneksi\s+)?(?:penyimpanan|unggah\s+berkas|storage)/i.test(lower)
+  ) {
+    return { tool: 'test_storage_connection', args: {} };
+  }
+  if (
     /(?:status\s+penyimpanan|penyimpanan\s+permanen|status\s+sistem|kesiapan\s+sistem|kesiapan\s+ruang\s+kerja|mode\s+pratinjau)/i.test(
       lower
     )
@@ -1383,6 +1390,7 @@ export function resolveCopilotIntent(params: {
 export async function executeTier0Tool(params: {
   store: WorkspaceStore;
   cache?: AdapterRegistry['cache'];
+  storage?: AdapterRegistry['storage'];
   env?: AppEnv;
   workspaceId: string;
   toolName: string;
@@ -1390,7 +1398,7 @@ export async function executeTier0Tool(params: {
   message: string;
   attachmentSummary: string;
 }): Promise<Tier0Outcome> {
-  const { store, cache, env, workspaceId, toolName, args, message, attachmentSummary } = params;
+  const { store, cache, storage, env, workspaceId, toolName, args, message, attachmentSummary } = params;
 
   switch (toolName) {
     case 'workspace_overview': {
@@ -1740,6 +1748,24 @@ export async function executeTier0Tool(params: {
           aiMode: providers.length > 0 ? 'personal_connected' : 'school_default',
           aiProviderCount: providers.length,
         },
+      };
+    }
+    case 'test_storage_connection': {
+      const probe = (await storage?.checkStorageHealth?.()) ?? {
+        ok: true,
+        statusCode: 200,
+        detail: 'Penyimpanan berkas aktif.',
+      };
+      return {
+        toolName,
+        materialsCount: probe.ok ? 1 : 0,
+        actionRoute: '/teacher/settings',
+        reply: sanitizeCopilotMarkdown(
+          probe.ok
+            ? `Hasil uji koneksi penyimpanan berkas: Terhubung lancar (${probe.detail}).${attachmentSummary}`
+            : `Hasil uji koneksi penyimpanan berkas: Belum tersambung (${probe.detail}).${attachmentSummary}`
+        ),
+        data: { probe },
       };
     }
     case 'list_materials':

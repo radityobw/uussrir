@@ -273,23 +273,63 @@ export async function completeUploadApi(payload: {
 export async function uploadFileToPresignedUrl(
   putUrl: string,
   file: Blob,
-  contentType: string
+  contentType: string,
+  fallbackFileId?: string
 ): Promise<void> {
   const isSameOriginLocal =
     putUrl.startsWith('/') ||
     putUrl.includes('/api/v1/local-storage/') ||
     (typeof window !== 'undefined' && putUrl.startsWith(window.location.origin));
+  const mime = contentType || 'application/octet-stream';
+
+  const sendViaSameOriginProxy = async (directStatusOrReason: string): Promise<boolean> => {
+    if (isSameOriginLocal || !fallbackFileId) return false;
+    let proxyRes: Response;
+    try {
+      proxyRes = await fetch(`/api/v1/uploads/${encodeURIComponent(fallbackFileId)}/content`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': mime },
+        body: file,
+      });
+    } catch {
+      throw new ApiProblemError(
+        0,
+        'UPLOAD_NETWORK_ERROR',
+        `Gagal mengirim berkas ke penyimpanan (${directStatusOrReason}). Periksa koneksi internet lalu coba lagi.`
+      );
+    }
+    if (proxyRes.ok) {
+      return true;
+    }
+    const proxyErr = (await proxyRes.json().catch(() => null)) as {
+      code?: string;
+      detail?: string;
+      title?: string;
+    } | null;
+    throw new ApiProblemError(
+      proxyRes.status,
+      proxyErr?.code ?? 'UPLOAD_PROXY_FAILED',
+      proxyErr?.detail ??
+      proxyErr?.title ??
+      `Gagal mengirim berkas ke penyimpanan awan (${proxyRes.status}). Silakan coba lagi.`
+    );
+  };
+
   let res: Response;
   try {
     res = await fetch(putUrl, {
       method: 'PUT',
       credentials: isSameOriginLocal ? 'include' : 'omit',
-      headers: { 'Content-Type': contentType || 'application/octet-stream' },
+      headers: { 'Content-Type': mime },
       body: file,
     });
   } catch {
     if (!isSameOriginLocal && /^http:\/\/(?:localhost|127\.0\.0\.1):9000\b/.test(putUrl)) {
       console.warn('Local MinIO storage unreachable; falling back to upload completion metadata.');
+      return;
+    }
+    if (await sendViaSameOriginProxy('koneksi langsung terblokir')) {
       return;
     }
     throw new ApiProblemError(
@@ -300,6 +340,9 @@ export async function uploadFileToPresignedUrl(
   }
 
   if (!res.ok) {
+    if (await sendViaSameOriginProxy(`HTTP ${res.status}`)) {
+      return;
+    }
     const errBody = (await res.json().catch(() => null)) as {
       code?: string;
       detail?: string;
@@ -624,12 +667,12 @@ export interface BulkImportResultRow {
   fullName: string;
   className: string | null;
   status:
-    | 'created_active'
-    | 'created_ready_activation'
-    | 'created_profile_only'
-    | 'created_pending_consent'
-    | 'skipped_duplicate'
-    | 'failed';
+  | 'created_active'
+  | 'created_ready_activation'
+  | 'created_profile_only'
+  | 'created_pending_consent'
+  | 'skipped_duplicate'
+  | 'failed';
   accountStatus: string | null;
   studentId: string | null;
   activationUrl: string | null;
@@ -895,16 +938,16 @@ export interface RpmContentDto {
   sectionBlocks?: Array<{
     id: string;
     key:
-      | 'identity'
-      | 'student_profile'
-      | 'cp_tp'
-      | 'materials'
-      | 'pedagogy'
-      | 'scenario'
-      | 'worksheet'
-      | 'assessment'
-      | 'reflection'
-      | 'custom';
+    | 'identity'
+    | 'student_profile'
+    | 'cp_tp'
+    | 'materials'
+    | 'pedagogy'
+    | 'scenario'
+    | 'worksheet'
+    | 'assessment'
+    | 'reflection'
+    | 'custom';
     title: string;
     enabled: boolean;
     customBody?: string;
@@ -1330,30 +1373,30 @@ export async function syncNationalHolidaysApi(
 export interface StudentQuestionDto {
   id: string;
   type:
-    | 'multiple_choice'
-    | 'multiple_select'
-    | 'true_false'
-    | 'short_answer'
-    | 'essay'
-    | 'fill_in_blanks'
-    | 'matching'
-    | 'ordering'
-    | 'dropdown'
-    | 'numerical'
-    | 'file_submission'
-    | 'drag_and_drop'
-    | 'image_based'
-    | 'audio_based'
-    | 'video_based'
-    | 'listening_comprehension'
-    | 'reading_comprehension'
-    | 'sentence_construction'
-    | 'word_arrangement'
-    | 'categorization'
-    | 'hotspot'
-    | 'matrix'
-    | 'interactive_worksheet'
-    | 'speaking_response';
+  | 'multiple_choice'
+  | 'multiple_select'
+  | 'true_false'
+  | 'short_answer'
+  | 'essay'
+  | 'fill_in_blanks'
+  | 'matching'
+  | 'ordering'
+  | 'dropdown'
+  | 'numerical'
+  | 'file_submission'
+  | 'drag_and_drop'
+  | 'image_based'
+  | 'audio_based'
+  | 'video_based'
+  | 'listening_comprehension'
+  | 'reading_comprehension'
+  | 'sentence_construction'
+  | 'word_arrangement'
+  | 'categorization'
+  | 'hotspot'
+  | 'matrix'
+  | 'interactive_worksheet'
+  | 'speaking_response';
   prompt: string;
   points: number;
   options?: Array<{ id: string; label: string }>;
@@ -2168,6 +2211,20 @@ export interface SystemRuntimeStatusDto {
 
 export async function getSystemRuntimeStatusApi(): Promise<SystemRuntimeStatusDto> {
   return apiFetch('/api/v1/system/runtime-status');
+}
+
+export async function testStorageConnectionApi(): Promise<{
+  ok: boolean;
+  reachable: boolean;
+  statusCode: number;
+  errorCode: string | null;
+  detail: string;
+  storageMode: 'cloud_s3' | 'preview_memory';
+}> {
+  return apiFetch('/api/v1/system/storage/test', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
 }
 
 export async function getAuthMeApi(): Promise<{

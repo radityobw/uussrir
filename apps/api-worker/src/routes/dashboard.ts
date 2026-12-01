@@ -96,4 +96,40 @@ export function registerDashboardRoutes(
       checkedAt: new Date().toISOString(),
     });
   });
+
+  app.post('/api/v1/system/storage/test', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const probe = (await deps.adapters.storage.checkStorageHealth?.()) ?? {
+      ok: true,
+      statusCode: 200,
+      detail: 'Penyimpanan berkas aktif.',
+    };
+
+    await deps.store.appendAuditLog({
+      workspaceId: auth.user.workspaceId,
+      actorType: 'owner',
+      actorId: auth.user.id,
+      action: 'STORAGE_CONNECTION_TESTED',
+      resourceType: 'system_storage',
+      resourceId: null,
+      metadata: {
+        ok: probe.ok,
+        statusCode: probe.statusCode,
+        errorCode: probe.errorCode ?? null,
+      },
+    });
+
+    return c.json({
+      ok: true,
+      reachable: probe.ok,
+      statusCode: probe.statusCode,
+      errorCode: probe.errorCode ?? null,
+      detail: probe.detail,
+      storageMode: deps.env.STORAGE_DRIVER === 's3' ? 'cloud_s3' : 'preview_memory',
+    });
+  });
 }

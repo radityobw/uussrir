@@ -695,7 +695,7 @@ export function RpmBuilderView({
             sizeBytes: Math.max(1, tplRefFile.size),
             category,
           });
-          await uploadFileToPresignedUrl(init.putUrl, tplRefFile, inferredMime);
+          await uploadFileToPresignedUrl(init.putUrl, tplRefFile, inferredMime, init.fileId);
           const headerSlice = new Uint8Array(await tplRefFile.slice(0, 4096).arrayBuffer());
           const sampleBase64 = btoa(String.fromCharCode(...headerSlice));
           await completeUploadApi({

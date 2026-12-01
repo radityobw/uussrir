@@ -11,6 +11,7 @@ import {
   MemoryS3StorageAdapter,
   NoopEdgeCacheAdapter,
   SafeRuleBasedAIGateway,
+  SigV4S3StorageAdapter,
   type AdapterRegistry,
 } from '@uussrir/adapters/worker';
 import { parseEnv } from '@uussrir/validators';
@@ -271,5 +272,160 @@ describe('Phase 66 Gate: Portfolio Footer Snap Fix & Production Persistence Read
     expect(deployPs1).toContain('Preserving existing AUTH_SECRET and ENCRYPTION_MASTER_KEY');
     expect(deployPs1).not.toContain('&&');
     expect(deployPs1).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it('supports same-origin streaming upload fallback, SigV4 putObject/health check, Owner storage probe, and Copilot parity', async () => {
+    const badLenSigv4 = new SigV4S3StorageAdapter({
+      endpoint: 'https://r2.example.cloudflarestorage.com',
+      region: 'auto',
+      bucket: 'uussrir-files',
+      accessKeyId: 'short-key',
+      secretAccessKey: 'short-secret',
+      forcePathStyle: true,
+    });
+    const badHealth = await badLenSigv4.checkStorageHealth();
+    expect(badHealth.ok).toBe(false);
+    expect(badHealth.errorCode).toBe('INVALID_STORAGE_CREDENTIALS_FORMAT');
+    expect(badHealth.detail).not.toContain('short-key');
+    expect(badHealth.detail).not.toContain('short-secret');
+
+    const storedObjects = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    const validKeyId = '0123456789abcdef0123456789abcdef';
+    const validSecret = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+    const sigv4 = new SigV4S3StorageAdapter({
+      endpoint: 'https://r2.example.cloudflarestorage.com',
+      region: 'auto',
+      bucket: 'uussrir-files',
+      accessKeyId: validKeyId,
+      secretAccessKey: validSecret,
+      forcePathStyle: true,
+      fetchImpl: async (input, init) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const key = decodeURIComponent(url.pathname.replace(/^\/uussrir-files\//, ''));
+        if (method === 'PUT') {
+          const body = init?.body ? new Uint8Array(init.body as Uint8Array) : new Uint8Array();
+          const hdrs = new Headers(init?.headers);
+          storedObjects.set(key, { bytes: body, contentType: hdrs.get('content-type') || 'application/pdf' });
+          return new Response(null, { status: 200 });
+        }
+        if (method === 'HEAD') {
+          if (key === '__uussrir_healthcheck__') return new Response(null, { status: 404 });
+          const found = storedObjects.get(key);
+          if (!found) return new Response(null, { status: 404 });
+          return new Response(null, {
+            status: 200,
+            headers: { 'content-length': String(found.bytes.byteLength), 'content-type': found.contentType },
+          });
+        }
+        if (method === 'GET') {
+          const found = storedObjects.get(key);
+          if (!found) return new Response(null, { status: 404 });
+          return new Response(new Uint8Array(found.bytes), { status: 206 });
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const healthyProbe = await sigv4.checkStorageHealth();
+    expect(healthyProbe.ok).toBe(true);
+    expect(healthyProbe.statusCode).toBe(404);
+
+    const unauthSigv4 = new SigV4S3StorageAdapter({
+      endpoint: 'https://r2.example.cloudflarestorage.com',
+      region: 'auto',
+      bucket: 'uussrir-files',
+      accessKeyId: validKeyId,
+      secretAccessKey: validSecret,
+      forcePathStyle: true,
+      fetchImpl: async () =>
+        new Response('<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>', { status: 403 }),
+    });
+    const deniedHealth = await unauthSigv4.checkStorageHealth();
+    expect(deniedHealth.ok).toBe(false);
+    expect(deniedHealth.statusCode).toBe(403);
+    expect(deniedHealth.errorCode).toBe('AccessDenied');
+
+    const baseCtx = await buildPersistentTestContext();
+    const proxyApp = createApp({
+      store: baseCtx.store,
+      env: baseCtx.env,
+      adapters: { ...baseCtx.adapters, storage: sigv4 },
+    });
+    const ownerCookie = await loginAs(proxyApp, 'uussrir', 'GuruUus!2026');
+    const studentCookie = await loginAs(proxyApp, '20260801', 'Siswa8A!2026');
+
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a]);
+    const initRes = await proxyApp.request('/api/v1/uploads/init', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: 'modul-proxy.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: pdfBytes.byteLength,
+        category: 'pdf',
+      }),
+    });
+    expect(initRes.status).toBe(200);
+    const initJson = (await initRes.json()) as { fileId: string; objectKey: string };
+
+    const putProxyRes = await proxyApp.request(`/api/v1/uploads/${initJson.fileId}/content`, {
+      method: 'PUT',
+      headers: { Origin: ORIGIN, Cookie: ownerCookie, 'Content-Type': 'application/pdf' },
+      body: pdfBytes,
+    });
+    expect(putProxyRes.status).toBe(200);
+    const putProxyJson = (await putProxyRes.json()) as { ok: boolean; via: string };
+    expect(putProxyJson.ok).toBe(true);
+    expect(putProxyJson.via).toBe('same_origin_proxy');
+
+    const completeRes = await proxyApp.request('/api/v1/uploads/complete', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileId: initJson.fileId, objectKey: initJson.objectKey }),
+    });
+    expect(completeRes.status).toBe(200);
+
+    const deniedTestRes = await proxyApp.request('/api/v1/system/storage/test', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Cookie: studentCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(deniedTestRes.status).toBe(403);
+
+    const ownerTestRes = await proxyApp.request('/api/v1/system/storage/test', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(ownerTestRes.status).toBe(200);
+    const ownerTestJson = (await ownerTestRes.json()) as { reachable: boolean; statusCode: number };
+    expect(ownerTestJson.reachable).toBe(true);
+
+    const copilotStorageRes = await proxyApp.request('/api/v1/ai/chat', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Uji koneksi penyimpanan berkas sekarang' }),
+    });
+    expect(copilotStorageRes.status).toBe(200);
+    const copilotStorageJson = (await copilotStorageRes.json()) as { toolName: string; reply: string };
+    expect(copilotStorageJson.toolName).toBe('test_storage_connection');
+    expect(copilotStorageJson.reply).toContain('Terhubung lancar');
+
+    const settingsSrc = readRepo('apps/web/src/components/AccountSettingsView.tsx');
+    expect(settingsSrc).toContain('Uji Penyimpanan');
+    expect(settingsSrc).toContain("case 'STORAGE_CONNECTION_TESTED':");
+
+    for (const uploaderPath of [
+      'apps/web/src/components/MaterialsVault.tsx',
+      'apps/web/src/components/RpmBuilderView.tsx',
+      'apps/web/src/components/AcademicCalendarPanel.tsx',
+      'apps/web/src/components/AiCopilotDock.tsx',
+      'apps/web/src/components/GradebookView.tsx',
+      'apps/web/src/components/WordProcessorEditor.tsx',
+    ]) {
+      const src = readRepo(uploaderPath);
+      expect(src).toContain('init.fileId');
+    }
   });
 });
