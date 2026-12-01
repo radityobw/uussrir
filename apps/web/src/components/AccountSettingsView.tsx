@@ -18,6 +18,7 @@ import {
   deleteAiProviderApi,
   getAuthMeApi,
   getSyncStatusApi,
+  getSystemRuntimeStatusApi,
   listAiProvidersApi,
   listAuditLogsApi,
   logoutOtherSessionsApi,
@@ -30,6 +31,7 @@ import {
   type AuditLogItemDto,
   type SyncConflictDto,
   type SyncRecordSnapshotDto,
+  type SystemRuntimeStatusDto,
 } from '../lib/api';
 import {
   listOfflineDrafts,
@@ -254,23 +256,26 @@ export function AccountSettingsView() {
   const [revokingOtherSessions, setRevokingOtherSessions] = useState(false);
   const [activeTab, setActiveTab] = useState<'security' | 'offline' | 'ai_logs'>('security');
   const [auditLogs, setAuditLogs] = useState<AuditLogItemDto[]>([]);
+  const [runtimeStatus, setRuntimeStatus] = useState<SystemRuntimeStatusDto | null>(null);
   const runtimeLabel = getRuntimeShellLabel(detectRuntimeShell());
 
   const refreshState = async () => {
     const local = await listOfflineDrafts();
     setDrafts(local);
     try {
-      const [status, providers, me, logs] = await Promise.all([
+      const [status, providers, me, logs, sysStatus] = await Promise.all([
         getSyncStatusApi(),
         listAiProvidersApi().catch(() => []),
         getAuthMeApi().catch(() => null),
         listAuditLogsApi().catch(() => []),
+        getSystemRuntimeStatusApi().catch(() => null),
       ]);
       setServerRecords(status.records);
       setServerRevision(status.serverRevision);
       setAiProviders(providers);
       if (me?.user) setTwoStepEnabled(me.user.mfaEnabled);
       setAuditLogs(logs);
+      setRuntimeStatus(sysStatus);
       setOfflineMode(false);
     } catch {
       setAuditLogs([
@@ -1042,6 +1047,75 @@ export function AccountSettingsView() {
 
       {activeTab === 'ai_logs' && (
         <div className="space-y-5">
+      <div className="rounded-2xl border border-[#E2D9C8] bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#5F8F72]" />
+            <h2 className="font-display text-base font-bold text-[#0D3B66]">
+              Status Penyimpanan &amp; Kesiapan Ruang Kerja
+            </h2>
+          </div>
+          <span className="text-[11px] font-medium text-[#6E7A8A]">
+            {runtimeStatus
+              ? `Diperiksa ${new Date(runtimeStatus.checkedAt).toLocaleTimeString('id-ID')}`
+              : 'Menunggu koneksi server'}
+          </span>
+        </div>
+        <div className="mt-3 grid gap-3 @xl:grid-cols-3">
+          <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
+            <div className="text-[11px] font-semibold text-[#6E7A8A]">Penyimpanan Data Kelas</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  runtimeStatus?.databaseMode === 'persistent'
+                    ? 'bg-[#EAF4EE] text-[#2B593F]'
+                    : 'bg-[#FEF6E2] text-[#7A5A12]'
+                }`}
+              >
+                {runtimeStatus?.databaseMode === 'persistent'
+                  ? 'Tersimpan Permanen'
+                  : 'Mode Pratinjau (Sementara)'}
+              </span>
+            </div>
+          </div>
+          <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
+            <div className="text-[11px] font-semibold text-[#6E7A8A]">Penyimpanan Berkas Materi</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  runtimeStatus?.fileStorageMode === 'cloud_s3'
+                    ? 'bg-[#EAF4EE] text-[#2B593F]'
+                    : 'bg-[#FEF6E2] text-[#7A5A12]'
+                }`}
+              >
+                {runtimeStatus?.fileStorageMode === 'cloud_s3'
+                  ? 'Penyimpanan Awan Aktif'
+                  : 'Sementara (Pratinjau)'}
+              </span>
+            </div>
+          </div>
+          <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
+            <div className="text-[11px] font-semibold text-[#6E7A8A]">Layanan Asisten AI</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  runtimeStatus?.aiMode === 'personal_connected' || aiProviders.length > 0
+                    ? 'bg-[#EAF4EE] text-[#2B593F]'
+                    : 'bg-[#EBF3FA] text-[#0D3B66]'
+                }`}
+              >
+                {runtimeStatus?.aiMode === 'personal_connected' || aiProviders.length > 0
+                  ? `Terhubung (${Math.max(runtimeStatus?.aiProviderCount ?? 0, aiProviders.length)} layanan)`
+                  : 'Mode Standar Sekolah'}
+              </span>
+            </div>
+          </div>
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-[#4B586B]">
+          Mode pratinjau aman dipakai untuk latihan dan uji coba. Saat data kelas dan berkas siap disimpan jangka panjang, pengelola cukup menyambungkan ruang penyimpanan permanen dan layanan awan sekolah di pengaturan server.
+        </p>
+      </div>
+
       <div className="grid gap-5 rounded-2xl border border-[#E2D9C8] bg-white p-6 @4xl:grid-cols-12">
         <form onSubmit={handleSaveAiProvider} className="min-w-0 space-y-3 @4xl:col-span-5">
           <div className="flex items-center gap-2">

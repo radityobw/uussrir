@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Hono } from 'hono';
 import {
   ByokHttpAIGateway,
@@ -75,12 +74,36 @@ interface StoredProviderEntry {
   createdAt: string;
 }
 
+const PROVIDER_TTL_SEC = 365 * 24 * 60 * 60;
+
+async function listWorkspaceProviders(
+  store: WorkspaceStore,
+  adapters: AdapterRegistry,
+  workspaceId: string
+): Promise<StoredProviderEntry[]> {
+  const fromStore = await store.listAiProviderConfigs(workspaceId);
+  if (fromStore.length > 0) {
+    return fromStore.map((p) => ({
+      id: p.id,
+      provider: p.provider,
+      apiKeyCiphertext: p.apiKeyCiphertext,
+      apiKeyIv: p.apiKeyIv,
+      apiKeyLast4: p.apiKeyLast4,
+      dailyBudgetUsd: p.dailyBudgetUsd,
+      monthlyBudgetUsd: p.monthlyBudgetUsd,
+      createdAt: p.createdAt.toISOString(),
+    }));
+  }
+  return (await adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${workspaceId}`)) ?? [];
+}
+
 async function resolveActiveByokProvider(
+  store: WorkspaceStore,
   adapters: AdapterRegistry,
   workspaceId: string,
   masterKey: string
 ): Promise<{ id: string; provider: ByokProviderName; apiKey: string } | null> {
-  const list = (await adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${workspaceId}`)) ?? [];
+  const list = await listWorkspaceProviders(store, adapters, workspaceId);
   const latest = list[0];
   if (!latest) return null;
   try {
@@ -147,6 +170,7 @@ export function registerAiRoutes(
     });
 
     const activeByok = await resolveActiveByokProvider(
+      deps.store,
       deps.adapters,
       auth.user.workspaceId,
       deps.env.ENCRYPTION_MASTER_KEY
@@ -345,6 +369,7 @@ export function registerAiRoutes(
     const tier0 = await executeTier0Tool({
       store: deps.store,
       cache: deps.adapters.cache,
+      env: deps.env,
       workspaceId: auth.user.workspaceId,
       toolName: TIER_0_READ_TOOLS.has(tool) ? tool : 'list_materials',
       args: { ...args, search: args.search ?? querySeed },
@@ -368,7 +393,7 @@ export function registerAiRoutes(
     let providerUsed = 'standar_sekolah';
 
     const activeByok = !parsed.data.requestedTool
-      ? await resolveActiveByokProvider(deps.adapters, auth.user.workspaceId, deps.env.ENCRYPTION_MASTER_KEY)
+      ? await resolveActiveByokProvider(deps.store, deps.adapters, auth.user.workspaceId, deps.env.ENCRYPTION_MASTER_KEY)
       : null;
     if (activeByok) {
       try {
@@ -607,15 +632,13 @@ export function registerAiRoutes(
   });
 
   // === Encrypted AI Provider Configs (BYOK AES-256-GCM) ===
-  const PROVIDER_TTL_SEC = 365 * 24 * 60 * 60;
-
   app.get('/api/v1/ai/providers', async (c) => {
     const auth = await requireSession(c, deps.store);
     if (auth instanceof Response) return auth;
     const denied = requireOwnerRole(c, auth.user);
     if (denied) return denied;
 
-    const list = (await deps.adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${auth.user.workspaceId}`)) ?? [];
+    const list = await listWorkspaceProviders(deps.store, deps.adapters, auth.user.workspaceId);
     return c.json({
       items: list.map((p) => ({
         id: p.id,
@@ -650,22 +673,29 @@ export function registerAiRoutes(
 
     const encrypted = encryptSecret(parsed.data.apiKey, deps.env.ENCRYPTION_MASTER_KEY);
     const last4 = maskApiKey(parsed.data.apiKey).slice(-4);
-    const cacheKey = `ai:providers:${auth.user.workspaceId}`;
-    const existing = (await deps.adapters.cache.get<StoredProviderEntry[]>(cacheKey)) ?? [];
-
-    const entry: StoredProviderEntry = {
-      id: existing.find((e) => e.provider === parsed.data.provider)?.id ?? randomUUID(),
+    const saved = await deps.store.upsertAiProviderConfig({
+      workspaceId: auth.user.workspaceId,
       provider: parsed.data.provider,
       apiKeyCiphertext: encrypted.ciphertext,
       apiKeyIv: encrypted.iv,
       apiKeyLast4: last4,
       dailyBudgetUsd: parsed.data.dailyBudgetUsd,
       monthlyBudgetUsd: parsed.data.monthlyBudgetUsd,
-      createdAt: new Date().toISOString(),
+    });
+
+    const entry: StoredProviderEntry = {
+      id: saved.id,
+      provider: saved.provider,
+      apiKeyCiphertext: saved.apiKeyCiphertext,
+      apiKeyIv: saved.apiKeyIv,
+      apiKeyLast4: saved.apiKeyLast4,
+      dailyBudgetUsd: saved.dailyBudgetUsd,
+      monthlyBudgetUsd: saved.monthlyBudgetUsd,
+      createdAt: saved.createdAt.toISOString(),
     };
 
-    const next = [entry, ...existing.filter((e) => e.provider !== parsed.data.provider)];
-    await deps.adapters.cache.set(cacheKey, next, PROVIDER_TTL_SEC);
+    const allStored = await listWorkspaceProviders(deps.store, deps.adapters, auth.user.workspaceId);
+    await deps.adapters.cache.set(`ai:providers:${auth.user.workspaceId}`, allStored, PROVIDER_TTL_SEC);
 
     await deps.store.appendAuditLog({
       workspaceId: auth.user.workspaceId,
@@ -702,11 +732,12 @@ export function registerAiRoutes(
     if (denied) return denied;
 
     const targetId = c.req.param('id');
+    await deps.store.deleteAiProviderConfig(auth.user.workspaceId, targetId);
     const cacheKey = `ai:providers:${auth.user.workspaceId}`;
-    const existing = (await deps.adapters.cache.get<StoredProviderEntry[]>(cacheKey)) ?? [];
+    const existingCache = (await deps.adapters.cache.get<StoredProviderEntry[]>(cacheKey)) ?? [];
     await deps.adapters.cache.set(
       cacheKey,
-      existing.filter((e) => e.id !== targetId),
+      existingCache.filter((e) => e.id !== targetId),
       PROVIDER_TTL_SEC
     );
     return c.json({ ok: true });
@@ -719,8 +750,7 @@ export function registerAiRoutes(
     if (denied) return denied;
 
     const targetId = c.req.param('id');
-    const existing =
-      (await deps.adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${auth.user.workspaceId}`)) ?? [];
+    const existing = await listWorkspaceProviders(deps.store, deps.adapters, auth.user.workspaceId);
     const target = existing.find((e) => e.id === targetId);
     if (!target) {
       return problemJson(
@@ -763,7 +793,7 @@ export function registerAiRoutes(
     const denied = requireOwnerRole(c, auth.user);
     if (denied) return denied;
 
-    const sessions = await listAiChatSessions(deps.adapters.cache, auth.user.workspaceId);
+    const sessions = await listAiChatSessions(deps.adapters.cache, auth.user.workspaceId, deps.store);
     return c.json({ sessions });
   });
 
@@ -787,7 +817,12 @@ export function registerAiRoutes(
       );
     }
 
-    const session = await createAiChatSessionRecord(deps.adapters.cache, auth.user.workspaceId, parsed.data);
+    const session = await createAiChatSessionRecord(
+      deps.adapters.cache,
+      auth.user.workspaceId,
+      parsed.data,
+      deps.store
+    );
     await deps.store.appendAuditLog({
       workspaceId: auth.user.workspaceId,
       actorType: 'owner',
@@ -824,7 +859,8 @@ export function registerAiRoutes(
       deps.adapters.cache,
       auth.user.workspaceId,
       c.req.param('id'),
-      parsed.data
+      parsed.data,
+      deps.store
     );
     if (!res) {
       return problemJson(
@@ -859,7 +895,8 @@ export function registerAiRoutes(
     const deleted = await deleteAiChatSessionRecord(
       deps.adapters.cache,
       auth.user.workspaceId,
-      c.req.param('id')
+      c.req.param('id'),
+      deps.store
     );
     if (!deleted) {
       return problemJson(

@@ -22,6 +22,7 @@ const MUTATING_METHOD_PREFIXES = [
   'resolve',
   'set',
   'replace',
+  'upsert',
   'grant',
   'move',
   'duplicate',

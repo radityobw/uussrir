@@ -2153,6 +2153,23 @@ export async function getDashboardSummaryApi(): Promise<DashboardSummaryDto> {
   return apiFetch('/api/v1/dashboard/summary');
 }
 
+export interface SystemRuntimeStatusDto {
+  workspaceId: string;
+  databaseMode: 'persistent' | 'preview_memory';
+  fileStorageMode: 'cloud_s3' | 'preview_memory';
+  aiMode: 'personal_connected' | 'school_default';
+  activeAiProvider: string | null;
+  aiProviderCount: number;
+  mfaEnabled: boolean;
+  edgeCacheEnabled: boolean;
+  emailDeliveryMode: 'active' | 'preview_memory';
+  checkedAt: string;
+}
+
+export async function getSystemRuntimeStatusApi(): Promise<SystemRuntimeStatusDto> {
+  return apiFetch('/api/v1/system/runtime-status');
+}
+
 export async function getAuthMeApi(): Promise<{
   user: {
     id: string;

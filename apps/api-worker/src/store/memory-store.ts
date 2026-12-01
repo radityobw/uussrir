@@ -11,6 +11,7 @@ import type {
   RestoreOutcome,
   StoredAcademicCalendar,
   StoredAcademicYear,
+  StoredAiProviderConfig,
   StoredAnnouncement,
   StoredAuditLog,
   StoredClass,
@@ -66,6 +67,8 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
   const rpmsMap = new Map<string, StoredRpmDocument>();
   const rpmVersionsMap = new Map<string, StoredRpmVersion>();
   const academicCalendarsMap = new Map<string, StoredAcademicCalendar>();
+  const aiProvidersMap = new Map<string, StoredAiProviderConfig>();
+  const systemSettingsMap = new Map<string, { workspaceId: string; key: string; valueJson: unknown; updatedAt: Date }>();
   const phase4 = createPhase4MemoryStore({ trashMap });
 
   function cloneCalendar(cal: StoredAcademicCalendar): StoredAcademicCalendar {
@@ -1795,6 +1798,8 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
         rpms: Array.from(rpmsMap.entries()),
         rpmVersions: Array.from(rpmVersionsMap.entries()),
         academicCalendars: Array.from(academicCalendarsMap.entries()),
+        aiProviders: Array.from(aiProvidersMap.entries()),
+        systemSettings: Array.from(systemSettingsMap.entries()),
         phase4: phase4.exportPhase4Snapshot(),
       };
     },
@@ -1860,6 +1865,8 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
       loadMap('rpms', rpmsMap);
       loadMap('rpmVersions', rpmVersionsMap);
       loadMap('academicCalendars', academicCalendarsMap);
+      loadMap('aiProviders', aiProvidersMap);
+      loadMap('systemSettings', systemSettingsMap);
 
       if (raw.phase4 && typeof raw.phase4 === 'object' && !Array.isArray(raw.phase4)) {
         phase4.hydratePhase4Snapshot(raw.phase4 as Record<string, unknown>);
@@ -1867,5 +1874,53 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
     },
 
     ...phase4,
+
+    async listAiProviderConfigs(workspaceId) {
+      return Array.from(aiProvidersMap.values())
+        .filter((p) => p.workspaceId === workspaceId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .map((p) => ({ ...p }));
+    },
+
+    async upsertAiProviderConfig(params) {
+      const existing = Array.from(aiProvidersMap.values()).find(
+        (p) => p.workspaceId === params.workspaceId && p.provider === params.provider
+      );
+      const entry: StoredAiProviderConfig = {
+        id: existing?.id ?? randomUUID(),
+        workspaceId: params.workspaceId,
+        provider: params.provider,
+        apiKeyCiphertext: params.apiKeyCiphertext,
+        apiKeyIv: params.apiKeyIv,
+        apiKeyLast4: params.apiKeyLast4,
+        dailyBudgetUsd: params.dailyBudgetUsd,
+        monthlyBudgetUsd: params.monthlyBudgetUsd,
+        createdAt: new Date(),
+      };
+      aiProvidersMap.set(entry.id, entry);
+      return { ...entry };
+    },
+
+    async deleteAiProviderConfig(workspaceId, providerId) {
+      const target = aiProvidersMap.get(providerId);
+      if (!target || target.workspaceId !== workspaceId) return false;
+      aiProvidersMap.delete(providerId);
+      return true;
+    },
+
+    async getSystemSetting<T = unknown>(workspaceId: string, key: string): Promise<T | null> {
+      const entry = systemSettingsMap.get(`${workspaceId}::${key}`);
+      if (!entry) return null;
+      return structuredClone(entry.valueJson) as T;
+    },
+
+    async upsertSystemSetting(workspaceId, key, valueJson) {
+      systemSettingsMap.set(`${workspaceId}::${key}`, {
+        workspaceId,
+        key,
+        valueJson: structuredClone(valueJson),
+        updatedAt: new Date(),
+      });
+    },
   };
 }

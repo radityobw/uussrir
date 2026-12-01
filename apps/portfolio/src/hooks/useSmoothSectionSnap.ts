@@ -23,6 +23,11 @@ function getHeaderOffset(): number {
   return window.innerWidth >= 1024 ? 64 : 56;
 }
 
+function getMaxScroll(): number {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return 0;
+  return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+}
+
 function isInteractiveScrollExclusion(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(target.closest('[data-lenis-prevent], [role="dialog"]'));
@@ -169,12 +174,39 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
       const sections = getSections();
       if (!sections.length) return;
       const idx = currentIndex(sections);
+      const lastIdx = sections.length - 1;
       const cur = sections[idx];
       const rect = cur.getBoundingClientRect();
       const headerOffset = getHeaderOffset();
+      const maxScroll = getMaxScroll();
+      const effectiveLastTop = Math.min(getSectionTargetY(sections[lastIdx], lastIdx), maxScroll);
+
+      if (idx === lastIdx && dir > 0) {
+        if (window.scrollY >= maxScroll - 4) {
+          return;
+        }
+        if (rect.bottom > window.innerHeight + 16) {
+          const delta = Math.min(window.innerHeight * 0.72, maxScroll - window.scrollY);
+          glideToY(window.scrollY + delta, 580);
+          return;
+        }
+        glideToY(maxScroll, 560);
+        return;
+      }
+
+      if (idx === lastIdx && dir < 0) {
+        if (window.scrollY > effectiveLastTop + 12) {
+          const upTarget =
+            window.scrollY - effectiveLastTop > window.innerHeight * 0.9
+              ? window.scrollY - window.innerHeight * 0.72
+              : effectiveLastTop;
+          glideToY(upTarget, 580);
+          return;
+        }
+      }
 
       // Allow tall lower sections to finish scrolling cleanly before advancing
-      if (dir > 0 && rect.bottom > window.innerHeight + 16) {
+      if (idx < lastIdx && dir > 0 && rect.bottom > window.innerHeight + 16) {
         const delta = Math.min(window.innerHeight * 0.72, rect.bottom - window.innerHeight);
         glideToY(window.scrollY + delta, 580);
         return;
@@ -185,7 +217,7 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
         return;
       }
 
-      const nextIdx = Math.max(0, Math.min(sections.length - 1, idx + dir));
+      const nextIdx = Math.max(0, Math.min(lastIdx, idx + dir));
       const targetSec = sections[nextIdx];
       glideToY(getSectionTargetY(targetSec, nextIdx), 720);
     },
@@ -225,17 +257,31 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
         const sections = getSections();
         if (!sections.length) return;
 
+        const lastIdx = sections.length - 1;
+        const maxScroll = getMaxScroll();
+        const effectiveLastTop = Math.min(getSectionTargetY(sections[lastIdx], lastIdx), maxScroll);
+
+        // Protect footer zone so scrolling into <footer> never snaps back to #workspace-overview
+        if (window.scrollY >= maxScroll - 24 || window.scrollY > effectiveLastTop + 8) {
+          usedTouchRef.current = false;
+          return;
+        }
+
         if (usedTouchRef.current) {
           usedTouchRef.current = false;
-          const startIdx = Math.max(0, Math.min(sections.length - 1, touchStartIdxRef.current));
+          const startIdx = Math.max(0, Math.min(lastIdx, touchStartIdxRef.current));
           const startSec = sections[startIdx];
           const startRect = startSec.getBoundingClientRect();
+          const delta = window.scrollY - touchStartScrollYRef.current;
+          const threshold = window.innerHeight * 0.14;
+          if (startIdx === lastIdx && delta > threshold && window.scrollY < maxScroll - 4) {
+            glideToY(maxScroll, 480);
+            return;
+          }
           if (startRect.height <= window.innerHeight + 28) {
-            const delta = window.scrollY - touchStartScrollYRef.current;
-            const threshold = window.innerHeight * 0.14;
             let targetIdx = currentIndex(sections);
             if (targetIdx === startIdx) {
-              if (delta > threshold && startIdx < sections.length - 1) {
+              if (delta > threshold && startIdx < lastIdx) {
                 targetIdx = startIdx + 1;
               } else if (delta < -threshold && startIdx > 0) {
                 targetIdx = startIdx - 1;
@@ -275,9 +321,14 @@ export function useSmoothSectionSnap(options: SmoothSectionSnapOptions): SmoothS
       wheelAccumRef.current += ev.deltaY;
 
       if (Math.abs(wheelAccumRef.current) >= 24) {
+        const dir: 1 | -1 = wheelAccumRef.current > 0 ? 1 : -1;
+        const maxScroll = getMaxScroll();
+        if ((dir > 0 && window.scrollY >= maxScroll - 2) || (dir < 0 && window.scrollY <= 1)) {
+          wheelAccumRef.current = 0;
+          return;
+        }
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        const dir: 1 | -1 = wheelAccumRef.current > 0 ? 1 : -1;
         wheelAccumRef.current = 0;
         stepSection(dir);
       }

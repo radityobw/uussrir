@@ -875,9 +875,8 @@ export default function App() {
         </section>
 
         {/* Footer */}
-        <footer className="border-t border-[#E2D9C8] bg-[#0D3B66] py-10 text-[#F6E8D2]">
+        <footer id="site-footer" className="border-t border-[#E2D9C8] bg-[#0D3B66] py-10 text-[#F6E8D2]">
           <div
-            data-reveal="fade"
             className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center sm:px-6"
           >
             <div className="flex items-center gap-3">

@@ -36,6 +36,25 @@ interface WorkspaceSyncLedger {
 }
 
 const SYNC_LEDGER_TTL_SEC = 30 * 24 * 60 * 60;
+const SYNC_LEDGER_SETTING_KEY = 'offline_sync_ledger';
+
+async function loadSyncLedger(
+  store: WorkspaceStore,
+  cache: AdapterRegistry['cache'],
+  workspaceId: string
+): Promise<WorkspaceSyncLedger> {
+  const fromStore = await store.getSystemSetting<WorkspaceSyncLedger>(workspaceId, SYNC_LEDGER_SETTING_KEY);
+  if (fromStore && typeof fromStore === 'object' && typeof fromStore.serverRevision === 'number') {
+    return fromStore;
+  }
+  const fromCache = await cache.get<WorkspaceSyncLedger>(`sync:ledger:${workspaceId}`);
+  return (
+    fromCache ?? {
+      serverRevision: 0,
+      records: {},
+    }
+  );
+}
 
 export function registerSyncRoutes(
   app: Hono,
@@ -181,11 +200,7 @@ export function registerSyncRoutes(
     const denied = requireOwnerRole(c, auth.user);
     if (denied) return denied;
 
-    const ledgerKey = `sync:ledger:${auth.user.workspaceId}`;
-    const ledger = (await deps.adapters.cache.get<WorkspaceSyncLedger>(ledgerKey)) ?? {
-      serverRevision: 0,
-      records: {},
-    };
+    const ledger = await loadSyncLedger(deps.store, deps.adapters.cache, auth.user.workspaceId);
 
     return c.json({
       workspaceId: auth.user.workspaceId,
@@ -215,10 +230,7 @@ export function registerSyncRoutes(
     }
 
     const ledgerKey = `sync:ledger:${auth.user.workspaceId}`;
-    const ledger: WorkspaceSyncLedger = (await deps.adapters.cache.get<WorkspaceSyncLedger>(ledgerKey)) ?? {
-      serverRevision: 0,
-      records: {},
-    };
+    const ledger = await loadSyncLedger(deps.store, deps.adapters.cache, auth.user.workspaceId);
 
     const applied: SyncRecordSnapshot[] = [];
     const conflicts: Array<{
@@ -277,6 +289,7 @@ export function registerSyncRoutes(
       applied.push(nextSnapshot);
     }
 
+    await deps.store.upsertSystemSetting(auth.user.workspaceId, SYNC_LEDGER_SETTING_KEY, ledger);
     await deps.adapters.cache.set(ledgerKey, ledger, SYNC_LEDGER_TTL_SEC);
 
     return c.json({

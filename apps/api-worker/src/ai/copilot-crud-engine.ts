@@ -111,6 +111,7 @@ export const TIER_1_REVERSIBLE_TOOLS = new Set<string>([
 
 export const TIER_0_READ_TOOLS = new Set<string>([
   'workspace_overview',
+  'get_system_runtime_status',
   'list_materials',
   'list_folders',
   'list_academic_years',
@@ -216,9 +217,13 @@ export const COPILOT_TOOL_CATALOG: CopilotToolMeta[] = [
   { name: 'create_ai_session', tier: 1, module: 'ai_sessions', label: 'Buat Sesi Obrolan Baru', description: 'Membuka ruang obrolan baru untuk topik kerja berbeda.' },
   { name: 'rename_ai_session', tier: 1, module: 'ai_sessions', label: 'Ubah Nama Sesi Obrolan', description: 'Mengganti judul ruang obrolan Asisten Mengajar.' },
   { name: 'delete_ai_session', tier: 2, module: 'ai_sessions', label: 'Hapus Sesi Obrolan', description: 'Menghapus ruang obrolan Asisten Mengajar yang dipilih.' },
+  { name: 'get_system_runtime_status', tier: 0, module: 'settings', label: 'Cek Status Penyimpanan & Sistem', description: 'Memeriksa status penyimpanan data kelas, berkas materi, dan layanan AI.' },
 ];
 
 export const AI_CHAT_SESSION_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
+const AI_CHAT_SESSIONS_SETTING_KEY = 'ai_chat_sessions';
+
+type AiSessionSettingStore = Pick<WorkspaceStore, 'getSystemSetting' | 'upsertSystemSetting'>;
 
 function aiChatSessionsCacheKey(workspaceId: string): string {
   return `ai:chatrooms:${workspaceId}`;
@@ -233,8 +238,15 @@ function sortChatSessions(sessions: AiChatSessionRecord[]): AiChatSessionRecord[
 
 export async function listAiChatSessions(
   cache: AdapterRegistry['cache'] | undefined,
-  workspaceId: string
+  workspaceId: string,
+  store?: AiSessionSettingStore
 ): Promise<AiChatSessionRecord[]> {
+  const fromStore = store
+    ? await store.getSystemSetting<AiChatSessionRecord[]>(workspaceId, AI_CHAT_SESSIONS_SETTING_KEY)
+    : null;
+  if (Array.isArray(fromStore)) {
+    return sortChatSessions(fromStore);
+  }
   if (!cache) return [];
   const items = (await cache.get<AiChatSessionRecord[]>(aiChatSessionsCacheKey(workspaceId))) ?? [];
   return sortChatSessions(items);
@@ -248,9 +260,10 @@ export async function createAiChatSessionRecord(
     pinned?: boolean;
     activeRouteHint?: string;
     messages?: AiChatSessionMessageInput[];
-  }
+  },
+  store?: AiSessionSettingStore
 ): Promise<AiChatSessionRecord> {
-  const existing = await listAiChatSessions(cache, workspaceId);
+  const existing = await listAiChatSessions(cache, workspaceId, store);
   const now = new Date().toISOString();
   const title = (input.title ?? '').trim().slice(0, 120) || 'Obrolan Baru';
   const created: AiChatSessionRecord = {
@@ -263,8 +276,11 @@ export async function createAiChatSessionRecord(
     createdAt: now,
     updatedAt: now,
   };
+  const next = sortChatSessions([created, ...existing]).slice(0, 50);
+  if (store) {
+    await store.upsertSystemSetting(workspaceId, AI_CHAT_SESSIONS_SETTING_KEY, next);
+  }
   if (cache) {
-    const next = sortChatSessions([created, ...existing]).slice(0, 50);
     await cache.set(aiChatSessionsCacheKey(workspaceId), next, AI_CHAT_SESSION_CACHE_TTL_SECONDS);
   }
   return created;
@@ -279,9 +295,10 @@ export async function updateAiChatSessionRecord(
     pinned?: boolean;
     activeRouteHint?: string;
     messages?: AiChatSessionMessageInput[];
-  }
+  },
+  store?: AiSessionSettingStore
 ): Promise<{ previous: AiChatSessionRecord; updated: AiChatSessionRecord } | null> {
-  const existing = await listAiChatSessions(cache, workspaceId);
+  const existing = await listAiChatSessions(cache, workspaceId, store);
   const target = existing.find((s) => s.id === sessionId);
   if (!target) return null;
   const updated: AiChatSessionRecord = {
@@ -292,8 +309,11 @@ export async function updateAiChatSessionRecord(
     messages: patch.messages !== undefined ? patch.messages.slice(-120) : target.messages,
     updatedAt: new Date().toISOString(),
   };
+  const next = sortChatSessions(existing.map((s) => (s.id === sessionId ? updated : s))).slice(0, 50);
+  if (store) {
+    await store.upsertSystemSetting(workspaceId, AI_CHAT_SESSIONS_SETTING_KEY, next);
+  }
   if (cache) {
-    const next = sortChatSessions(existing.map((s) => (s.id === sessionId ? updated : s))).slice(0, 50);
     await cache.set(aiChatSessionsCacheKey(workspaceId), next, AI_CHAT_SESSION_CACHE_TTL_SECONDS);
   }
   return { previous: target, updated };
@@ -302,13 +322,17 @@ export async function updateAiChatSessionRecord(
 export async function deleteAiChatSessionRecord(
   cache: AdapterRegistry['cache'] | undefined,
   workspaceId: string,
-  sessionId: string
+  sessionId: string,
+  store?: AiSessionSettingStore
 ): Promise<AiChatSessionRecord | null> {
-  const existing = await listAiChatSessions(cache, workspaceId);
+  const existing = await listAiChatSessions(cache, workspaceId, store);
   const target = existing.find((s) => s.id === sessionId);
   if (!target) return null;
+  const next = existing.filter((s) => s.id !== sessionId);
+  if (store) {
+    await store.upsertSystemSetting(workspaceId, AI_CHAT_SESSIONS_SETTING_KEY, next);
+  }
   if (cache) {
-    const next = existing.filter((s) => s.id !== sessionId);
     await cache.set(aiChatSessionsCacheKey(workspaceId), next, AI_CHAT_SESSION_CACHE_TTL_SECONDS);
   }
   return target;
@@ -1280,6 +1304,13 @@ export function resolveCopilotIntent(params: {
   }
 
   // Read / Overview commands (Tier 0)
+  if (
+    /(?:status\s+penyimpanan|penyimpanan\s+permanen|status\s+sistem|kesiapan\s+sistem|kesiapan\s+ruang\s+kerja|mode\s+pratinjau)/i.test(
+      lower
+    )
+  ) {
+    return { tool: 'get_system_runtime_status', args: {} };
+  }
   if (lower.includes('ringkas ruang kerja') || lower.includes('status ruang kerja') || lower.includes('semua fitur')) {
     return { tool: 'workspace_overview', args: {} };
   }
@@ -1352,13 +1383,14 @@ export function resolveCopilotIntent(params: {
 export async function executeTier0Tool(params: {
   store: WorkspaceStore;
   cache?: AdapterRegistry['cache'];
+  env?: AppEnv;
   workspaceId: string;
   toolName: string;
   args: Record<string, unknown>;
   message: string;
   attachmentSummary: string;
 }): Promise<Tier0Outcome> {
-  const { store, cache, workspaceId, toolName, args, message, attachmentSummary } = params;
+  const { store, cache, env, workspaceId, toolName, args, message, attachmentSummary } = params;
 
   switch (toolName) {
     case 'workspace_overview': {
@@ -1671,7 +1703,7 @@ export async function executeTier0Tool(params: {
       };
     }
     case 'list_ai_sessions': {
-      const sessions = await listAiChatSessions(cache, workspaceId);
+      const sessions = await listAiChatSessions(cache, workspaceId, store);
       const sample = sessions.slice(0, 8).map((s) => `${s.title} (${s.messages.length} pesan)`).join(', ');
       return {
         toolName,
@@ -1683,6 +1715,31 @@ export async function executeTier0Tool(params: {
             : `Belum ada sesi obrolan tambahan tersimpan di server.${attachmentSummary}`
         ),
         data: { sessions },
+      };
+    }
+    case 'get_system_runtime_status': {
+      const providers = await store.listAiProviderConfigs(workspaceId);
+      const databasePersistent = env?.STORE_DRIVER === 'postgres';
+      const storageCloud = env?.STORAGE_DRIVER === 's3';
+      const dbLabel = databasePersistent ? 'Tersimpan Permanen' : 'Mode Pratinjau (Data Sementara)';
+      const fileLabel = storageCloud ? 'Penyimpanan Awan Aktif' : 'Penyimpanan Sementara';
+      const aiLabel =
+        providers.length > 0
+          ? `Terhubung ke ${providers[0].provider} (${providers.length} layanan pribadi)`
+          : 'Mode Standar Sekolah';
+      return {
+        toolName,
+        materialsCount: providers.length,
+        actionRoute: '/teacher/settings',
+        reply: sanitizeCopilotMarkdown(
+          `Status sistem ruang kerja saat ini: Penyimpanan Data Kelas: ${dbLabel}. Penyimpanan Berkas Materi: ${fileLabel}. Layanan Asisten AI: ${aiLabel}.${attachmentSummary}`
+        ),
+        data: {
+          databaseMode: databasePersistent ? 'persistent' : 'preview_memory',
+          fileStorageMode: storageCloud ? 'cloud_s3' : 'preview_memory',
+          aiMode: providers.length > 0 ? 'personal_connected' : 'school_default',
+          aiProviderCount: providers.length,
+        },
       };
     }
     case 'list_materials':
@@ -3064,11 +3121,16 @@ export async function executeTier1Tool(params: {
 
   if (toolName === 'create_ai_session') {
     const rawTitle = String(args.title ?? 'Obrolan Baru').trim().slice(0, 120);
-    const created = await createAiChatSessionRecord(cache, workspaceId, {
-      title: rawTitle.length >= 2 ? rawTitle : 'Obrolan Baru',
-      pinned: args.pinned === true,
-      activeRouteHint: typeof args.activeRouteHint === 'string' ? args.activeRouteHint : undefined,
-    });
+    const created = await createAiChatSessionRecord(
+      cache,
+      workspaceId,
+      {
+        title: rawTitle.length >= 2 ? rawTitle : 'Obrolan Baru',
+        pinned: args.pinned === true,
+        activeRouteHint: typeof args.activeRouteHint === 'string' ? args.activeRouteHint : undefined,
+      },
+      store
+    );
     const snap = await store.createAiMutationSnapshot({
       workspaceId,
       targetTable: 'ai_chat_sessions',
@@ -3090,7 +3152,7 @@ export async function executeTier1Tool(params: {
   }
 
   if (toolName === 'rename_ai_session') {
-    const sessions = await listAiChatSessions(cache, workspaceId);
+    const sessions = await listAiChatSessions(cache, workspaceId, store);
     const explicitId = typeof args.sessionId === 'string' ? args.sessionId.trim() : '';
     const newTitle = String(args.newTitle ?? args.title ?? '').trim().slice(0, 120);
     const target = explicitId
@@ -3115,7 +3177,7 @@ export async function executeTier1Tool(params: {
       operation: 'update',
       beforeState: { title: target.title, pinned: target.pinned },
     });
-    const res = await updateAiChatSessionRecord(cache, workspaceId, target.id, { title: newTitle });
+    const res = await updateAiChatSessionRecord(cache, workspaceId, target.id, { title: newTitle }, store);
     await logMutationAudit('AI_SESSION_RENAMED', 'ai_chat_session', target.id, {
       oldTitle: target.title,
       newTitle,
@@ -3285,7 +3347,7 @@ export async function prepareTier2Workflow(params: {
     impactSummary = `Data${match?.entityTitleSnapshot ? ` "${match.entityTitleSnapshot}"` : ''} akan dipulihkan dari Tempat Sampah.`;
   } else if (toolName === 'delete_ai_session') {
     actionRoute = '/teacher/dashboard';
-    const sessions = await listAiChatSessions(cache, workspaceId);
+    const sessions = await listAiChatSessions(cache, workspaceId, store);
     const match =
       findBestByNameOrId(sessions, args.sessionId, args.query, (s) => s.id, (s) => s.title) ?? sessions[0] ?? null;
     if (match) enriched.sessionId = match.id;
@@ -4085,7 +4147,7 @@ export async function executeTier2Tool(params: {
   }
 
   if (toolName === 'delete_ai_session') {
-    const sessions = await listAiChatSessions(adapters.cache, workspaceId);
+    const sessions = await listAiChatSessions(adapters.cache, workspaceId, store);
     const target =
       findBestByNameOrId(sessions, args.sessionId, args.query, (s) => s.id, (s) => s.title) ?? sessions[0] ?? null;
     if (!target) {
@@ -4096,7 +4158,7 @@ export async function executeTier2Tool(params: {
         mutatedModule: 'ai_sessions',
       };
     }
-    await deleteAiChatSessionRecord(adapters.cache, workspaceId, target.id);
+    await deleteAiChatSessionRecord(adapters.cache, workspaceId, target.id, store);
     await logTier2('AI_SESSION_DELETED', 'ai_chat_session', target.id, { title: target.title });
     return {
       ok: true,
@@ -4279,12 +4341,18 @@ export async function undoCopilotMutation(params: {
   }
   if (targetTable === 'ai_chat_sessions') {
     if (createdByAi) {
-      await deleteAiChatSessionRecord(cache, workspaceId, targetId);
+      await deleteAiChatSessionRecord(cache, workspaceId, targetId, store);
     } else if (typeof beforeState.title === 'string') {
-      await updateAiChatSessionRecord(cache, workspaceId, targetId, {
-        title: beforeState.title,
-        pinned: typeof beforeState.pinned === 'boolean' ? beforeState.pinned : undefined,
-      });
+      await updateAiChatSessionRecord(
+        cache,
+        workspaceId,
+        targetId,
+        {
+          title: beforeState.title,
+          pinned: typeof beforeState.pinned === 'boolean' ? beforeState.pinned : undefined,
+        },
+        store
+      );
     }
   }
 }

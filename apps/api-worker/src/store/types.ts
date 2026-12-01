@@ -1004,6 +1004,18 @@ export interface StoredAiWorkflow {
   resolvedAt: Date | null;
 }
 
+export interface StoredAiProviderConfig {
+  id: string;
+  workspaceId: string;
+  provider: 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'local';
+  apiKeyCiphertext: string;
+  apiKeyIv: string;
+  apiKeyLast4: string;
+  dailyBudgetUsd: number;
+  monthlyBudgetUsd: number;
+  createdAt: Date;
+}
+
 export interface StoredGradingJob {
   id: string;
   workspaceId: string;
@@ -1253,7 +1265,28 @@ export interface Phase4Store {
   markGradingArtifactDeleted(jobId: string, deletedAt: Date): Promise<void>;
 }
 
-export type WorkspaceStore = AuthStore & Phase1Store & Phase2Store & Phase3Store & Phase4Store & { close?: () => Promise<void> };
+export interface PersistenceStore {
+  listAiProviderConfigs(workspaceId: string): Promise<StoredAiProviderConfig[]>;
+  upsertAiProviderConfig(params: {
+    workspaceId: string;
+    provider: StoredAiProviderConfig['provider'];
+    apiKeyCiphertext: string;
+    apiKeyIv: string;
+    apiKeyLast4: string;
+    dailyBudgetUsd: number;
+    monthlyBudgetUsd: number;
+  }): Promise<StoredAiProviderConfig>;
+  deleteAiProviderConfig(workspaceId: string, providerId: string): Promise<boolean>;
+  getSystemSetting<T = unknown>(workspaceId: string, key: string): Promise<T | null>;
+  upsertSystemSetting(workspaceId: string, key: string, valueJson: unknown): Promise<void>;
+}
+
+export type WorkspaceStore = AuthStore &
+  Phase1Store &
+  Phase2Store &
+  Phase3Store &
+  Phase4Store &
+  PersistenceStore & { close?: () => Promise<void> };
 
 export function isWorkspaceStore(store: AuthStore | WorkspaceStore): store is WorkspaceStore {
   return (

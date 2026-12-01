@@ -75,4 +75,25 @@ export function registerDashboardRoutes(
       generatedAt: new Date().toISOString(),
     });
   });
+
+  app.get('/api/v1/system/runtime-status', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const providers = await deps.store.listAiProviderConfigs(auth.user.workspaceId);
+    return c.json({
+      workspaceId: auth.user.workspaceId,
+      databaseMode: deps.env.STORE_DRIVER === 'postgres' ? 'persistent' : 'preview_memory',
+      fileStorageMode: deps.env.STORAGE_DRIVER === 's3' ? 'cloud_s3' : 'preview_memory',
+      aiMode: providers.length > 0 ? 'personal_connected' : 'school_default',
+      activeAiProvider: providers[0]?.provider ?? null,
+      aiProviderCount: providers.length,
+      mfaEnabled: auth.user.mfaEnabled,
+      edgeCacheEnabled: deps.env.EDGE_CACHE_DRIVER === 'cloudflare',
+      emailDeliveryMode: deps.env.EMAIL_DRIVER === 'memory' ? 'preview_memory' : 'active',
+      checkedAt: new Date().toISOString(),
+    });
+  });
 }

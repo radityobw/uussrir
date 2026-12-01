@@ -235,6 +235,8 @@ function getFriendlyActionTitle(toolName: string): string {
       return 'Ubah nama sesi obrolan';
     case 'delete_ai_session':
       return 'Hapus sesi obrolan';
+    case 'get_system_runtime_status':
+      return 'Cek status penyimpanan dan sistem';
     case 'bulk_delete':
       return 'Pindahkan beberapa item ke Tempat Sampah';
     default:
@@ -272,6 +274,7 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
     group: 'Ringkasan & Pencarian',
     items: [
       { label: 'Ringkas ruang kerja', prompt: 'Ringkas ruang kerja semua fitur hari ini' },
+      { label: 'Cek status sistem', prompt: 'Cek status penyimpanan sistem saat ini' },
       { label: 'Lihat daftar kelas', prompt: 'Lihat daftar kelas aktif' },
       { label: 'Cek isi tempat sampah', prompt: 'Lihat tempat sampah' },
     ],

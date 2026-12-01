@@ -2,6 +2,7 @@ import {
   academicCalendars,
   academicYears,
   activeOnly,
+  aiProviderConfigs,
   and,
   announcements,
   assessments,
@@ -33,6 +34,7 @@ import {
   sessions,
   shareLinks,
   studentProfiles,
+  systemSettings,
   users,
 } from '@uussrir/db';
 import { createPhase4PostgresStore } from './phase4-postgres.js';
@@ -52,6 +54,7 @@ import type {
   RagChunkCandidate,
   RestoreOutcome,
   StoredAcademicCalendar,
+  StoredAiProviderConfig,
   StoredConsent,
   StoredCurriculumItem,
   StoredEnrollment,
@@ -69,8 +72,19 @@ import type {
   WorkspaceStore,
 } from './types.js';
 
-export function createPostgresWorkspaceStore(databaseUrl: string): WorkspaceStore {
+function openStoreDb(databaseUrl: string, workerMode?: boolean) {
+  if (workerMode) {
+    return createDbClient(databaseUrl, { workerMode: true });
+  }
   const { db, sqlClient } = createDbClient(databaseUrl);
+  return { db, sqlClient };
+}
+
+export function createPostgresWorkspaceStore(
+  databaseUrl: string,
+  options?: { workerMode?: boolean }
+): WorkspaceStore {
+  const { db, sqlClient } = openStoreDb(databaseUrl, options?.workerMode);
   const phase4 = createPhase4PostgresStore(db);
   const executedJobs = new Set<string>();
 
@@ -3034,5 +3048,127 @@ export function createPostgresWorkspaceStore(databaseUrl: string): WorkspaceStor
     },
 
     ...phase4,
+
+    async listAiProviderConfigs(workspaceId) {
+      const rows = await db
+        .select()
+        .from(aiProviderConfigs)
+        .where(eq(aiProviderConfigs.workspaceId, workspaceId))
+        .orderBy(desc(aiProviderConfigs.createdAt));
+      return rows.map((r) => ({
+        id: r.id,
+        workspaceId: r.workspaceId,
+        provider: r.provider as StoredAiProviderConfig['provider'],
+        apiKeyCiphertext: r.apiKeyCiphertext,
+        apiKeyIv: r.apiKeyIv,
+        apiKeyLast4: r.apiKeyLast4,
+        dailyBudgetUsd: Number(r.dailyBudgetUsd),
+        monthlyBudgetUsd: Number(r.monthlyBudgetUsd),
+        createdAt: r.createdAt,
+      }));
+    },
+
+    async upsertAiProviderConfig(params) {
+      const [existing] = await db
+        .select()
+        .from(aiProviderConfigs)
+        .where(
+          and(
+            eq(aiProviderConfigs.workspaceId, params.workspaceId),
+            eq(aiProviderConfigs.provider, params.provider)
+          )
+        )
+        .limit(1);
+
+      const now = new Date();
+      if (existing) {
+        const [updated] = await db
+          .update(aiProviderConfigs)
+          .set({
+            apiKeyCiphertext: params.apiKeyCiphertext,
+            apiKeyIv: params.apiKeyIv,
+            apiKeyLast4: params.apiKeyLast4,
+            dailyBudgetUsd: params.dailyBudgetUsd.toFixed(2),
+            monthlyBudgetUsd: params.monthlyBudgetUsd.toFixed(2),
+            createdAt: now,
+          })
+          .where(eq(aiProviderConfigs.id, existing.id))
+          .returning();
+        return {
+          id: updated.id,
+          workspaceId: updated.workspaceId,
+          provider: updated.provider as StoredAiProviderConfig['provider'],
+          apiKeyCiphertext: updated.apiKeyCiphertext,
+          apiKeyIv: updated.apiKeyIv,
+          apiKeyLast4: updated.apiKeyLast4,
+          dailyBudgetUsd: Number(updated.dailyBudgetUsd),
+          monthlyBudgetUsd: Number(updated.monthlyBudgetUsd),
+          createdAt: updated.createdAt,
+        };
+      }
+
+      const [inserted] = await db
+        .insert(aiProviderConfigs)
+        .values({
+          workspaceId: params.workspaceId,
+          provider: params.provider,
+          apiKeyCiphertext: params.apiKeyCiphertext,
+          apiKeyIv: params.apiKeyIv,
+          apiKeyLast4: params.apiKeyLast4,
+          dailyBudgetUsd: params.dailyBudgetUsd.toFixed(2),
+          monthlyBudgetUsd: params.monthlyBudgetUsd.toFixed(2),
+          createdAt: now,
+        })
+        .returning();
+      return {
+        id: inserted.id,
+        workspaceId: inserted.workspaceId,
+        provider: inserted.provider as StoredAiProviderConfig['provider'],
+        apiKeyCiphertext: inserted.apiKeyCiphertext,
+        apiKeyIv: inserted.apiKeyIv,
+        apiKeyLast4: inserted.apiKeyLast4,
+        dailyBudgetUsd: Number(inserted.dailyBudgetUsd),
+        monthlyBudgetUsd: Number(inserted.monthlyBudgetUsd),
+        createdAt: inserted.createdAt,
+      };
+    },
+
+    async deleteAiProviderConfig(workspaceId, providerId) {
+      const rows = await db
+        .delete(aiProviderConfigs)
+        .where(and(eq(aiProviderConfigs.workspaceId, workspaceId), eq(aiProviderConfigs.id, providerId)))
+        .returning();
+      return rows.length > 0;
+    },
+
+    async getSystemSetting<T = unknown>(workspaceId: string, key: string): Promise<T | null> {
+      const [row] = await db
+        .select()
+        .from(systemSettings)
+        .where(and(eq(systemSettings.workspaceId, workspaceId), eq(systemSettings.key, key)))
+        .limit(1);
+      return (row?.valueJson as T) ?? null;
+    },
+
+    async upsertSystemSetting(workspaceId, key, valueJson) {
+      const [existing] = await db
+        .select({ id: systemSettings.id })
+        .from(systemSettings)
+        .where(and(eq(systemSettings.workspaceId, workspaceId), eq(systemSettings.key, key)))
+        .limit(1);
+      if (existing) {
+        await db
+          .update(systemSettings)
+          .set({ valueJson, updatedAt: new Date() })
+          .where(eq(systemSettings.id, existing.id));
+        return;
+      }
+      await db.insert(systemSettings).values({
+        workspaceId,
+        key,
+        valueJson,
+        updatedAt: new Date(),
+      });
+    },
   };
 }

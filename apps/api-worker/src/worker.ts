@@ -12,8 +12,13 @@ export interface WorkerExecutionContext {
   passThroughOnException?(): void;
 }
 
+export interface HyperdriveBindingLike {
+  connectionString: string;
+}
+
 export interface WorkerEnv {
   ASSETS?: StaticAssetsFetcher;
+  HYPERDRIVE?: HyperdriveBindingLike;
   [key: string]: unknown;
 }
 
@@ -44,8 +49,15 @@ export function extractStringEnv(rawEnv: WorkerEnv, requestOrigin: string): Reco
   stringEnv.APP_BASE_URL = appBaseUrl;
   stringEnv.PUBLIC_PORTFOLIO_URL = publicPortfolioUrl;
   stringEnv.ASSET_PUBLIC_BASE_URL = assetPublicBaseUrl;
-  stringEnv.DATABASE_URL =
-    typeof rawEnv.DATABASE_URL === 'string' && rawEnv.DATABASE_URL ? rawEnv.DATABASE_URL : 'memory://cloudflare-worker';
+  const hyperdriveUrl =
+    typeof rawEnv.HYPERDRIVE?.connectionString === 'string' && rawEnv.HYPERDRIVE.connectionString.trim()
+      ? rawEnv.HYPERDRIVE.connectionString.trim()
+      : '';
+  const explicitDbUrl =
+    typeof rawEnv.DATABASE_URL === 'string' && rawEnv.DATABASE_URL.trim()
+      ? rawEnv.DATABASE_URL.trim()
+      : '';
+  stringEnv.DATABASE_URL = explicitDbUrl || hyperdriveUrl || 'memory://cloudflare-worker';
 
   const scryptRaw =
     typeof rawEnv.PASSWORD_SCRYPT_N === 'string' && rawEnv.PASSWORD_SCRYPT_N.trim()
@@ -135,9 +147,28 @@ export function createWorkerFetchHandler() {
       const env = parseEnv(stringEnv);
 
       if (env.STORE_DRIVER === 'postgres') {
+        if (!env.DATABASE_URL || env.DATABASE_URL.startsWith('memory://')) {
+          return new Response(
+            JSON.stringify({
+              type: 'about:blank',
+              title: 'Konfigurasi Basis Data Belum Lengkap',
+              status: 503,
+              detail: 'STORE_DRIVER=postgres aktif tetapi DATABASE_URL atau binding HYPERDRIVE belum terpasang.',
+              code: 'DATABASE_NOT_CONFIGURED',
+            }),
+            {
+              status: 503,
+              headers: {
+                'Content-Type': 'application/problem+json; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'X-Content-Type-Options': 'nosniff',
+              },
+            }
+          );
+        }
         const adapters = createWorkerAdapters(env);
         const { createPostgresWorkspaceStore } = await import('./store/postgres-store.js');
-        const store = createPostgresWorkspaceStore(env.DATABASE_URL);
+        const store = createPostgresWorkspaceStore(env.DATABASE_URL, { workerMode: true });
         try {
           const app = createApp({ env, adapters, store });
           return await app.fetch(request);

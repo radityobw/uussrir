@@ -4,6 +4,7 @@ param(
   [string]$AppUrl = "",
   [string]$PortfolioUrl = "",
   [switch]$SkipBuild,
+  [switch]$RotateSecrets,
   [switch]$DryRun
 )
 
@@ -90,6 +91,43 @@ function Invoke-WranglerCapture {
   return $text
 }
 
+function Get-ExistingSecretNames {
+  param(
+    [string]$ConfigPath,
+    [string[]]$EnvArgs
+  )
+  $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $wranglerArgs = @("secret", "list", "--config", $ConfigPath) + $EnvArgs
+    $lines = & npx --yes --quiet wrangler @wranglerArgs 2>$null
+    $exitCode = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevEap
+  }
+  if ($exitCode -ne 0 -or -not $lines) {
+    return $names
+  }
+  $raw = ($lines | ForEach-Object { $_.ToString() }) -join "`n"
+  $startIdx = $raw.IndexOf('[')
+  $endIdx = $raw.LastIndexOf(']')
+  if ($startIdx -lt 0 -or $endIdx -le $startIdx) {
+    return $names
+  }
+  try {
+    $parsed = $raw.Substring($startIdx, $endIdx - $startIdx + 1) | ConvertFrom-Json
+    foreach ($item in $parsed) {
+      if ($item -and $item.name) {
+        [void]$names.Add([string]$item.name)
+      }
+    }
+  } catch {
+    return $names
+  }
+  return $names
+}
+
 Write-Host "== Uus Teaching Workspace: Cloudflare Workers Option A Deploy ($Environment) =="
 
 if (-not $SkipBuild) {
@@ -125,23 +163,72 @@ if ($DryRun) {
 
 $secretsFile = Join-Path $RepoRoot ".env.cf.secrets"
 try {
-  Write-Host "[2/4] Uploading runtime secrets and deploying $appWorkerLabel ($effectiveAppUrl)..."
-  $authSecret = if ($env:AUTH_SECRET -and $env:AUTH_SECRET.Length -ge 32) { $env:AUTH_SECRET } else { New-HexSecret }
-  $masterKey = if ($env:ENCRYPTION_MASTER_KEY -and $env:ENCRYPTION_MASTER_KEY.Length -ge 32) { $env:ENCRYPTION_MASTER_KEY } else { New-HexSecret }
+  Write-Host "[2/4] Preparing runtime secrets and deploying $appWorkerLabel ($effectiveAppUrl)..."
+  $existingSecrets = Get-ExistingSecretNames -ConfigPath $appConfigPath -EnvArgs $envFlags
+  $secretPayload = @{}
 
-  $secretsJson = @{
-    AUTH_SECRET = $authSecret
-    ENCRYPTION_MASTER_KEY = $masterKey
-  } | ConvertTo-Json -Compress
-  [System.IO.File]::WriteAllText($secretsFile, $secretsJson, [System.Text.UTF8Encoding]::new($false))
+  if ($env:AUTH_SECRET -and $env:AUTH_SECRET.Length -ge 32) {
+    $secretPayload.AUTH_SECRET = $env:AUTH_SECRET
+  } elseif ($RotateSecrets -or -not $existingSecrets.Contains("AUTH_SECRET")) {
+    $secretPayload.AUTH_SECRET = New-HexSecret
+  }
 
-  $appArgs = @("deploy", "--config", $appConfigPath) + $envFlags + @(
+  if ($env:ENCRYPTION_MASTER_KEY -and $env:ENCRYPTION_MASTER_KEY.Length -ge 32) {
+    $secretPayload.ENCRYPTION_MASTER_KEY = $env:ENCRYPTION_MASTER_KEY
+  } elseif ($RotateSecrets -or -not $existingSecrets.Contains("ENCRYPTION_MASTER_KEY")) {
+    $secretPayload.ENCRYPTION_MASTER_KEY = New-HexSecret
+  }
+
+  $optionalSecretNames = @(
+    "DATABASE_URL",
+    "S3_ACCESS_KEY_ID",
+    "S3_SECRET_ACCESS_KEY",
+    "CF_API_TOKEN",
+    "EMAIL_API_KEY",
+    "CAPTCHA_SECRET_KEY",
+    "DEMO_OWNER_PASSWORD",
+    "DEMO_STUDENT_PASSWORD"
+  )
+  foreach ($secName in $optionalSecretNames) {
+    $secVal = [System.Environment]::GetEnvironmentVariable($secName)
+    if ($secVal) {
+      $secretPayload[$secName] = $secVal
+    }
+  }
+
+  $appVarFlags = @(
     "--var", "APP_BASE_URL:$effectiveAppUrl",
     "--var", "PUBLIC_PORTFOLIO_URL:$effectivePortfolioUrl"
   )
+  $optionalVarNames = @(
+    "STORE_DRIVER",
+    "STORAGE_DRIVER",
+    "S3_ENDPOINT",
+    "S3_REGION",
+    "S3_BUCKET",
+    "S3_FORCE_PATH_STYLE",
+    "ASSET_PUBLIC_BASE_URL",
+    "EDGE_CACHE_DRIVER",
+    "CF_ZONE_ID",
+    "EMAIL_DRIVER"
+  )
+  foreach ($varName in $optionalVarNames) {
+    $varVal = [System.Environment]::GetEnvironmentVariable($varName)
+    if ($varVal) {
+      $appVarFlags += @("--var", "${varName}:${varVal}")
+    }
+  }
 
+  $appArgs = @("deploy", "--config", $appConfigPath) + $envFlags + $appVarFlags
   Invoke-WranglerCapture -WranglerArgs $appArgs -StepName "Deploy $appWorkerLabel" | Out-Null
-  Invoke-WranglerCapture -WranglerArgs (@("secret", "bulk", $secretsFile, "--config", $appConfigPath) + $envFlags) -StepName "Upload secrets $appWorkerLabel" | Out-Null
+
+  if ($secretPayload.Count -gt 0) {
+    $secretsJson = $secretPayload | ConvertTo-Json -Compress
+    [System.IO.File]::WriteAllText($secretsFile, $secretsJson, [System.Text.UTF8Encoding]::new($false))
+    Invoke-WranglerCapture -WranglerArgs (@("secret", "bulk", $secretsFile, "--config", $appConfigPath) + $envFlags) -StepName "Upload secrets $appWorkerLabel" | Out-Null
+  } else {
+    Write-Host "Preserving existing AUTH_SECRET and ENCRYPTION_MASTER_KEY on $appWorkerLabel."
+  }
 
   Write-Host "[3/4] Building apps/portfolio targeting $effectiveAppUrl..."
   $env:VITE_APP_BASE_URL = $effectiveAppUrl
