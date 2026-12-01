@@ -183,8 +183,15 @@ describe('Phase 66 Gate: Portfolio Footer Snap Fix & Production Persistence Read
 
     const wranglerRaw = readRepo('apps/api-worker/wrangler.jsonc');
     const wranglerCfg = JSON.parse(wranglerRaw) as {
+      hyperdrive?: Array<{ binding: string; id: string }>;
       vars?: Record<string, string>;
     };
+    expect(wranglerCfg.hyperdrive).toEqual([
+      {
+        binding: 'HYPERDRIVE',
+        id: '5a95ce83461848cda95b513feaf935b3',
+      },
+    ]);
     expect(wranglerCfg.vars?.STORE_DRIVER).toBe('postgres');
     expect(wranglerCfg.vars?.STORAGE_DRIVER).toBe('s3');
     expect(wranglerCfg.vars?.S3_BUCKET).toBe('uussrir-files');

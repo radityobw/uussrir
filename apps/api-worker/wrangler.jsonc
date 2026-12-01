@@ -22,6 +22,12 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/healthz", "/internal/*", "/assets/*"]
   },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "5a95ce83461848cda95b513feaf935b3"
+    }
+  ],
   "vars": {
     "NODE_ENV": "production",
     "STORE_DRIVER": "postgres",
