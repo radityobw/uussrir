@@ -110,11 +110,24 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     expect(githubSyncRule).toContain('trigger: always_on');
     expect(githubSyncRule).toContain('origin/main');
     expect(githubSyncRule).toContain('origin/dev');
+    expect(githubSyncRule).toContain('.github/workflows/deploy-cloudflare.yml');
+    expect(githubSyncRule).toContain('Jalur Utama');
     expect(githubSyncSkill).toContain('name: uussrir-github-deploy-sync');
     expect(githubSyncSkill).toContain('origin/main');
     expect(githubSyncSkill).toContain('origin/dev');
+    expect(githubSyncSkill).toContain('.github/workflows/deploy-cloudflare.yml');
+    expect(githubSyncSkill).toContain('Jalur Utama');
     expect(githubSyncRule).not.toMatch(/[\u2013\u2014]/);
     expect(githubSyncSkill).not.toMatch(/[\u2013\u2014]/);
+
+    const deployWorkflow = readRepo('.github/workflows/deploy-cloudflare.yml');
+    expect(deployWorkflow).toContain('check_public_repo_hygiene.ps1');
+    expect(deployWorkflow).toContain('Preserving existing Cloudflare Worker secrets');
+    expect(deployWorkflow).toContain('apps/files-worker/wrangler.jsonc');
+    expect(deployWorkflow).toContain('https://files.uussrir.my.id/healthz');
+    expect(deployWorkflow).toContain('https://files.uussrir.my.id/dl/unauth.pdf');
+    expect(deployWorkflow).not.toContain('AUTH_SECRET and ENCRYPTION_MASTER_KEY (>=32 chars) must be set in GitHub Secrets');
+    expect(deployWorkflow).not.toMatch(/[\u2013\u2014]/);
     for (const src of [webMicro, webApp, webDash, webCss]) {
       expect(src).not.toMatch(/[\u2013\u2014]/);
     }
@@ -167,11 +180,32 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     const secretGuardSkill = readRepo('.agents/skills/uussrir-public-repo-secret-pii-guard/SKILL.md');
     const secretGuardScript = readRepo('.agents/skills/uussrir-public-repo-secret-pii-guard/scripts/check_public_repo_hygiene.ps1');
     const ciWorkflow = readRepo('.github/workflows/ci.yml');
+    const releaseWorkflow = readRepo('.github/workflows/release.yml');
     expect(secretGuardRule).toContain('trigger: always_on');
     expect(secretGuardRule).toContain('UU PDP');
     expect(secretGuardSkill).toContain('name: uussrir-public-repo-secret-pii-guard');
     expect(secretGuardScript).toContain('ALL PUBLIC REPO SECRET & PII HYGIENE CHECKS PASSED');
     expect(ciWorkflow).toContain('check_public_repo_hygiene.ps1');
+    expect(releaseWorkflow).toContain('publish-ghcr');
+    expect(releaseWorkflow).toContain('ghcr.io/radityobw/uussrir');
+
+    expect(readme).toContain('# Bahasa Indonesia');
+    expect(readme).toContain('# English');
+    expect(readme).toContain('ghcr.io/radityobw/uussrir');
+
+    const bannerPaths = [
+      'docs/logo/social-preview-github.png',
+      'docs/logo/social-preview-web.png',
+      'apps/portfolio/public/assets/social-preview-web.png',
+    ];
+    for (const bannerRel of bannerPaths) {
+      const fullPath = path.join(ROOT_DIR, bannerRel);
+      expect(fs.existsSync(fullPath), `Missing banner ${bannerRel}`).toBe(true);
+      const pngHeader = fs.readFileSync(fullPath).subarray(0, 4);
+      expect(Array.from(pngHeader)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    }
+    const portfolioHtml = readRepo('apps/portfolio/index.html');
+    expect(portfolioHtml).toContain('https://uussrir.my.id/assets/social-preview-web.png');
 
     const markdownFiles = [
       'README.md',

@@ -5,6 +5,8 @@ RUN corepack enable
 FROM base AS deps
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml* ./
 COPY apps/api-worker/package.json ./apps/api-worker/
+COPY apps/web/package.json ./apps/web/
+COPY apps/portfolio/package.json ./apps/portfolio/
 COPY packages/validators/package.json ./packages/validators/
 COPY packages/adapters/package.json ./packages/adapters/
 COPY packages/db/package.json ./packages/db/

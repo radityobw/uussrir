@@ -45,9 +45,11 @@ On Windows PowerShell 5.1, avoid chaining with `&&`; use `; if ($LASTEXITCODE -n
 
 ---
 
-## 4. Mandatory GitHub & Cloudflare Deploy Synchronization
+## 4. Primary GitHub-Push Cloudflare Deployment & Sync
 
-Never deploy changes directly to Cloudflare Workers (`app`, `www`, `files`, `stg-app`, `stg`) without committing verified non-secret changes (`wrangler.jsonc`, application code, docs, workflows) and pushing both `origin/main` and `origin/dev`. See [`.agents/rules/uussrir-github-deploy-sync.md`](.agents/rules/uussrir-github-deploy-sync.md) and [`.agents/skills/uussrir-github-deploy-sync/SKILL.md`](.agents/skills/uussrir-github-deploy-sync/SKILL.md).
+Routine deployments to Cloudflare Workers (`stg-app`/`stg` on `dev`, `app`/`www`/`files` on `main`) run automatically on `git push` via [`.github/workflows/deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml). Only `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are required in GitHub Secrets; existing Cloudflare Worker Secrets (`AUTH_SECRET`, `ENCRYPTION_MASTER_KEY`, `FILES_SIGNING_SECRET`, database, and mail secrets) are preserved untouched unless explicitly supplied.
+
+Keep local `wrangler` (`infra/scripts/deploy-cloudflare.ps1`) for initial secret bootstrap, rotation, or emergency recovery, and always commit verified non-secret `wrangler.jsonc` changes to both `origin/main` and `origin/dev`. See [`.agents/rules/uussrir-github-deploy-sync.md`](.agents/rules/uussrir-github-deploy-sync.md) and [`.agents/skills/uussrir-github-deploy-sync/SKILL.md`](.agents/skills/uussrir-github-deploy-sync/SKILL.md).
 
 Never commit `.env`, `.env.cf.secrets`, `.env.files.secrets`, `*.cf-secrets*`, `.cf-assets/`, or `.wrangler/`.
 
