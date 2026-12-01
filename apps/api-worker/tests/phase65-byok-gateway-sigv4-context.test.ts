@@ -133,6 +133,14 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
     });
     expect(getUrl).toContain('X-Amz-Algorithm=AWS4-HMAC-SHA256');
     expect(getUrl).toContain('response-content-disposition=attachment');
+    expect(getUrl.indexOf('X-Amz-Algorithm=')).toBeLessThan(getUrl.indexOf('response-content-disposition='));
+
+    const materialsSrc = readRepo('apps/web/src/components/MaterialsVault.tsx');
+    const rpmSrc = readRepo('apps/web/src/components/RpmBuilderView.tsx');
+    expect(materialsSrc).toContain('await uploadFileToPresignedUrl(');
+    expect(rpmSrc).toContain('await uploadFileToPresignedUrl(init.putUrl');
+    expect(materialsSrc).not.toMatch(/fetch\s*\(\s*init\.putUrl[\s\S]{0,160}credentials:\s*['"]include['"]/);
+    expect(rpmSrc).not.toMatch(/fetch\s*\(\s*init\.putUrl[\s\S]{0,160}credentials:\s*['"]include['"]/);
 
     const head = await sigv4.headObject('uploads/materi greeting.pdf');
     expect(head).toEqual({ sizeBytes: 128, contentType: 'application/pdf' });

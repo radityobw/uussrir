@@ -276,12 +276,14 @@ describe('Phase 22 Gate: Real Local Binary Storage Serving, Saved Quiz Edit/Prev
 
     const rpmView = fs.readFileSync(path.join(webSrc, 'components', 'RpmBuilderView.tsx'), 'utf8');
     const materialsView = fs.readFileSync(path.join(webSrc, 'components', 'MaterialsVault.tsx'), 'utf8');
+    const apiTs = fs.readFileSync(path.join(webSrc, 'lib', 'api.ts'), 'utf8');
     const assessmentView = fs.readFileSync(path.join(webSrc, 'components', 'AssessmentLiveView.tsx'), 'utf8');
     const appTsx = fs.readFileSync(path.join(webSrc, 'App.tsx'), 'utf8');
 
-    expect(rpmView).toContain("method: 'PUT'");
+    expect(apiTs).toContain("method: 'PUT'");
+    expect(rpmView).toContain('uploadFileToPresignedUrl(init.putUrl');
     expect(rpmView).toContain('init.putUrl');
-    expect(materialsView).toContain("method: 'PUT'");
+    expect(materialsView).toContain('uploadFileToPresignedUrl(');
     expect(materialsView).toContain('init.putUrl');
 
     expect(assessmentView).toContain('getAssessmentDetailApi');

@@ -39,6 +39,7 @@ import {
   toLocalClickableUrl,
   updateFolderApi,
   updateMaterialApi,
+  uploadFileToPresignedUrl,
   type AcademicYearItem,
   type ClassItem,
   type FolderItem,
@@ -492,12 +493,11 @@ export function MaterialsVault({
             sizeBytes: Math.max(1, selectedFile.size),
             category: cat,
           });
-          await fetch(init.putUrl, {
-            method: 'PUT',
-            credentials: 'include',
-            headers: { 'Content-Type': selectedFile.type || 'application/pdf' },
-            body: selectedFile,
-          }).catch(() => undefined);
+          await uploadFileToPresignedUrl(
+            init.putUrl,
+            selectedFile,
+            selectedFile.type || 'application/pdf'
+          );
 
           const headerSlice = new Uint8Array(await selectedFile.slice(0, 4096).arrayBuffer());
           const sampleBase64 = btoa(String.fromCharCode(...headerSlice));

@@ -85,7 +85,7 @@ export function registerMaterialsRoutes(
           status: 404,
           code: 'OBJECT_NOT_FOUND_IN_STORAGE',
           title: 'Objek Belum Ada di Penyimpanan',
-          detail: 'File belum selesai diunggah ke presigned PUT URL.',
+          detail: 'Berkas belum berhasil diterima penyimpanan awan. Pastikan koneksi stabil lalu coba unggah ulang.',
         })
       );
     }

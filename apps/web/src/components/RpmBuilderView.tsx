@@ -71,6 +71,7 @@ import {
   updateFolderApi,
   updateRpmApi,
   updateRpmTemplateApi,
+  uploadFileToPresignedUrl,
   type AcademicCalendarItemDto,
   type AcademicYearItem,
   type CalendarMeetingSlotDto,
@@ -694,12 +695,7 @@ export function RpmBuilderView({
             sizeBytes: Math.max(1, tplRefFile.size),
             category,
           });
-          await fetch(init.putUrl, {
-            method: 'PUT',
-            credentials: 'include',
-            headers: { 'Content-Type': inferredMime },
-            body: tplRefFile,
-          }).catch(() => undefined);
+          await uploadFileToPresignedUrl(init.putUrl, tplRefFile, inferredMime);
           const headerSlice = new Uint8Array(await tplRefFile.slice(0, 4096).arrayBuffer());
           const sampleBase64 = btoa(String.fromCharCode(...headerSlice));
           await completeUploadApi({

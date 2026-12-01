@@ -28,10 +28,18 @@ function deriveSigningKey(secretAccessKey: string, shortDate: string, region: st
   return hmacSha256(kService, 'aws4_request');
 }
 
+function compareCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function buildCanonicalQuery(params: Array<[string, string]>): string {
-  return [...params]
-    .sort(([ka, va], [kb, vb]) => (ka === kb ? va.localeCompare(vb) : ka.localeCompare(kb)))
-    .map(([k, v]) => `${rfc3986Encode(k)}=${rfc3986Encode(v)}`)
+  return params
+    .map(([k, v]) => [rfc3986Encode(k), rfc3986Encode(v)] as const)
+    .sort(([ka, va], [kb, vb]) => {
+      const keyDiff = compareCodePoint(ka, kb);
+      return keyDiff !== 0 ? keyDiff : compareCodePoint(va, vb);
+    })
+    .map(([ek, ev]) => `${ek}=${ev}`)
     .join('&');
 }
 
@@ -62,8 +70,8 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
     this.endpointUrl = new URL(config.endpoint.trim());
     this.region = config.region.trim() || 'auto';
     this.bucket = config.bucket.trim();
-    this.accessKeyId = config.accessKeyId;
-    this.secretAccessKey = config.secretAccessKey;
+    this.accessKeyId = config.accessKeyId.trim();
+    this.secretAccessKey = config.secretAccessKey.trim();
     this.forcePathStyle = config.forcePathStyle;
     this.fetchImpl = config.fetchImpl ?? ((input, init) => fetch(input, init));
   }
@@ -151,7 +159,7 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
       headerMap[k.toLowerCase()] = v.trim();
     }
 
-    const sortedKeys = Object.keys(headerMap).sort();
+    const sortedKeys = Object.keys(headerMap).sort(compareCodePoint);
     const canonicalHeaders = sortedKeys.map((k) => `${k}:${headerMap[k]}\n`).join('');
     const signedHeaders = sortedKeys.join(';');
 
