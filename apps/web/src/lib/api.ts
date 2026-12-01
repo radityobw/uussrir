@@ -2244,6 +2244,7 @@ export interface SystemRuntimeStatusDto {
   workspaceId: string;
   databaseMode: 'persistent' | 'preview_memory';
   fileStorageMode: 'cloud_s3' | 'preview_memory';
+  assetDomainMode?: 'isolated_domain' | 'cloud_endpoint' | 'preview_memory';
   aiMode: 'personal_connected' | 'school_default';
   activeAiProvider: string | null;
   aiProviderCount: number;
@@ -2314,6 +2315,45 @@ export async function createBackupSnapshotApi(): Promise<{
 
 export async function getWorkspaceReadinessApi(): Promise<WorkspaceReadinessDto> {
   return apiFetch('/api/v1/system/readiness');
+}
+
+export async function verifyBackupRestoreApi(backupId: string): Promise<{
+  ok: boolean;
+  verified: boolean;
+  backup: SystemBackupRunDto;
+  archiveType: 'workspace_snapshot' | 'pg_dump_encrypted';
+  checksumMatched: boolean;
+  sizeBytes: number;
+  detail: string;
+}> {
+  return apiFetch(`/api/v1/system/backups/${backupId}/verify-restore`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function purgePublicCacheApi(): Promise<{
+  ok: boolean;
+  purgedUrls: string[];
+  edgeCacheEnabled: boolean;
+  detail: string;
+}> {
+  return apiFetch('/api/v1/system/edge-cache/purge', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function testEmailDeliveryApi(): Promise<{
+  ok: boolean;
+  messageId: string;
+  emailDeliveryMode: 'active' | 'preview_memory';
+  detail: string;
+}> {
+  return apiFetch('/api/v1/system/email/test', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
 }
 
 export async function getAuthMeApi(): Promise<{

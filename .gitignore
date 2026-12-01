@@ -12,5 +12,6 @@ coverage
 .cf/
 .cf-assets/
 .env.cf.secrets
+.env.files.secrets
 *.cf-secrets*
 

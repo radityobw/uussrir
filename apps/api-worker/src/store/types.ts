@@ -1293,6 +1293,8 @@ export interface PersistenceStore {
   upsertSystemSetting(workspaceId: string, key: string, valueJson: unknown): Promise<void>;
   listWorkspaceIds(): Promise<string[]>;
   listBackupRuns(limit?: number): Promise<StoredBackupRun[]>;
+  getBackupRunById(backupId: string): Promise<StoredBackupRun | null>;
+  markBackupRestoreVerified(backupId: string, verifiedAt: Date): Promise<StoredBackupRun | null>;
   recordBackupRun(params: {
     targetBucket: string;
     objectKey: string;

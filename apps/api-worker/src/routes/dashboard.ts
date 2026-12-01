@@ -1,14 +1,15 @@
 import type { Hono } from 'hono';
 import { createAltchaChallenge, type AdapterRegistry } from '@uussrir/adapters/worker';
-import type { AppEnv } from '@uussrir/validators';
+import { createProblem, type AppEnv } from '@uussrir/validators';
 import type { WorkspaceStore } from '../store/types.js';
 import {
   createWorkspaceBackupSnapshot,
   MAINTENANCE_STATUS_SETTING_KEY,
   runScheduledMaintenanceSweep,
+  verifyBackupRestoreDrill,
   type MaintenanceRunSummary,
 } from '../workers/maintenance.js';
-import { requireOwnerRole, requireSession } from './http.js';
+import { problemJson, requireOwnerRole, requireSession } from './http.js';
 
 export function registerDashboardRoutes(
   app: Hono,
@@ -110,10 +111,18 @@ export function registerDashboardRoutes(
       ),
       deps.store.listBackupRuns(5),
     ]);
+    const assetDomainMode =
+      deps.env.STORAGE_DRIVER !== 's3'
+        ? 'preview_memory'
+        : !deps.env.ASSET_PUBLIC_BASE_URL.includes('r2.cloudflarestorage.com') &&
+            deps.env.FILES_SIGNING_SECRET.length >= 32
+          ? 'isolated_domain'
+          : 'cloud_endpoint';
     return c.json({
       workspaceId: auth.user.workspaceId,
       databaseMode: deps.env.STORE_DRIVER === 'postgres' ? 'persistent' : 'preview_memory',
       fileStorageMode: deps.env.STORAGE_DRIVER === 's3' ? 'cloud_s3' : 'preview_memory',
+      assetDomainMode,
       aiMode: providers.length > 0 ? 'personal_connected' : 'school_default',
       activeAiProvider: providers[0]?.provider ?? null,
       aiProviderCount: providers.length,
@@ -175,6 +184,116 @@ export function registerDashboardRoutes(
       triggerSource: 'manual',
     });
     return c.json({ ok: true, backup: result.backup, summary: result.summary }, 201);
+  });
+
+  app.post('/api/v1/system/backups/:id/verify-restore', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    try {
+      const result = await verifyBackupRestoreDrill({
+        env: deps.env,
+        store: deps.store,
+        adapters: deps.adapters,
+        workspaceId: auth.user.workspaceId,
+        backupId: c.req.param('id'),
+        actorId: auth.user.id,
+        triggerSource: 'manual',
+      });
+      return c.json({ ok: true, ...result });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'BACKUP_VERIFY_FAILED';
+      const status = code === 'BACKUP_NOT_FOUND' || code === 'BACKUP_OBJECT_MISSING' ? 404 : 422;
+      return problemJson(
+        c,
+        createProblem({
+          status,
+          code,
+          title: 'Uji Pemulihan Cadangan Gagal',
+          detail:
+            code === 'BACKUP_NOT_FOUND'
+              ? 'Riwayat cadangan tidak ditemukan.'
+              : code === 'BACKUP_OBJECT_MISSING'
+                ? 'Berkas cadangan belum ditemukan di penyimpanan awan.'
+                : 'Arsip cadangan gagal diverifikasi keutuhannya.',
+        })
+      );
+    }
+  });
+
+  app.post('/api/v1/system/edge-cache/purge', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const urls = [
+      `${deps.env.PUBLIC_PORTFOLIO_URL}/`,
+      `${deps.env.APP_BASE_URL}/api/v1/public/materials`,
+    ];
+    let upstreamPurged = deps.env.EDGE_CACHE_DRIVER === 'cloudflare';
+    try {
+      await deps.adapters.edgeCache.purgeUrls(urls);
+    } catch (err) {
+      void err;
+      upstreamPurged = false;
+    }
+
+    await deps.store.appendAuditLog({
+      workspaceId: auth.user.workspaceId,
+      actorType: 'owner',
+      actorId: auth.user.id,
+      action: 'EDGE_CACHE_PURGED_MANUAL',
+      resourceType: 'edge_cache',
+      resourceId: null,
+      metadata: { urls, upstreamPurged },
+    });
+
+    return c.json({
+      ok: true,
+      purgedUrls: urls,
+      edgeCacheEnabled: deps.env.EDGE_CACHE_DRIVER === 'cloudflare',
+      detail: upstreamPurged
+        ? 'Cache halaman publik berhasil disegarkan ke seluruh jaringan.'
+        : 'Permintaan penyegaran halaman publik telah dicatat.',
+    });
+  });
+
+  app.post('/api/v1/system/email/test', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const recipient = auth.user.email || 'uus@uussrir.my.id';
+    const delivery = await deps.adapters.email.send({
+      to: recipient,
+      subject: 'Uji Pengiriman Email - Uus Teaching Workspace',
+      text: 'Pengiriman notifikasi email dari Uus Teaching Workspace berfungsi normal.',
+      html: '<p>Pengiriman notifikasi email dari <strong>Uus Teaching Workspace</strong> berfungsi normal.</p>',
+    });
+
+    await deps.store.appendAuditLog({
+      workspaceId: auth.user.workspaceId,
+      actorType: 'owner',
+      actorId: auth.user.id,
+      action: 'EMAIL_DELIVERY_TESTED',
+      resourceType: 'email',
+      resourceId: delivery.messageId,
+      metadata: { recipientMode: deps.env.EMAIL_DRIVER === 'memory' ? 'preview_memory' : 'active' },
+    });
+
+    return c.json({
+      ok: true,
+      messageId: delivery.messageId,
+      emailDeliveryMode: deps.env.EMAIL_DRIVER === 'memory' ? 'preview_memory' : 'active',
+      detail:
+        deps.env.EMAIL_DRIVER === 'memory'
+          ? 'Simulasi pengiriman email berhasil dicatat (mode pratinjau sekolah).'
+          : `Email uji coba berhasil dikirim ke ${recipient}.`,
+    });
   });
 
   app.get('/api/v1/system/readiness', async (c) => {

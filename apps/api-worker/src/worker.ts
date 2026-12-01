@@ -148,6 +148,17 @@ export function createWorkerFetchHandler() {
         if (!url.pathname.startsWith('/assets/') && contentType.includes('text/html')) {
           const headers = new Headers(assetRes.headers);
           headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+          headers.set('X-Content-Type-Options', 'nosniff');
+          return new Response(assetRes.body, {
+            status: assetRes.status,
+            statusText: assetRes.statusText,
+            headers,
+          });
+        }
+        if (url.pathname.startsWith('/assets/') && assetRes.status === 200) {
+          const headers = new Headers(assetRes.headers);
+          headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+          headers.set('X-Content-Type-Options', 'nosniff');
           return new Response(assetRes.body, {
             status: assetRes.status,
             statusText: assetRes.statusText,

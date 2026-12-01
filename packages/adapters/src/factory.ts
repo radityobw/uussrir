@@ -31,6 +31,7 @@ import type {
   STTAdapter,
 } from './interfaces.js';
 import { MemoryJobQueueAdapter, QStashJobQueueAdapter } from './queue.js';
+import { signIsolatedFileDownloadUrl, verifyIsolatedFileDownloadSignature } from './sigv4-storage.js';
 import { AwsS3StorageAdapter, MemoryS3StorageAdapter } from './storage.js';
 
 export type { AltchaChallengePayload };
@@ -38,7 +39,9 @@ export {
   ByokHttpOCRAdapter,
   ByokHttpSTTAdapter,
   createAltchaChallenge,
+  signIsolatedFileDownloadUrl,
   solveAltchaChallengeForTests,
+  verifyIsolatedFileDownloadSignature,
 };
 
 export interface AdapterRegistry {

@@ -31,6 +31,7 @@ export const EnvSchema = z.object({
     .union([z.boolean(), z.string()])
     .transform((v) => v === true || v === 'true')
     .default(true),
+  FILES_SIGNING_SECRET: z.string().optional().default(''),
 
   CAPTCHA_DRIVER: z.enum(['turnstile', 'altcha', 'disabled']).default('disabled'),
   CAPTCHA_SECRET_KEY: z.string().optional().default(''),

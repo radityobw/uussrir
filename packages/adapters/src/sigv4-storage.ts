@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { S3StorageAdapter } from './interfaces.js';
 
 function sha256Hex(input: string | Uint8Array): string {
@@ -52,6 +52,69 @@ function buildCanonicalQuery(params: Array<[string, string]>): string {
     .join('&');
 }
 
+export function signIsolatedFileDownloadUrl(params: {
+  baseUrl: string;
+  key: string;
+  filename: string;
+  disposition: 'inline' | 'attachment';
+  expiresInSec: number;
+  secret: string;
+}): string {
+  const cleanBase = params.baseUrl.trim().replace(/\/+$/, '');
+  const cleanKey = params.key.replace(/^\/+/, '');
+  const safeName = params.filename.replace(/["\r\n]/g, '_');
+  const expiresSec = Math.floor(Date.now() / 1000) + Math.min(604800, Math.max(1, Math.floor(params.expiresInSec)));
+  const canonical = `${cleanKey}|${expiresSec}|${params.disposition}|${safeName}`;
+  const sig = createHmac('sha256', params.secret).update(canonical, 'utf8').digest('hex');
+  const encodedKey = cleanKey.split('/').map(rfc3986Encode).join('/');
+  const qs = new URLSearchParams({
+    exp: String(expiresSec),
+    disp: params.disposition,
+    fn: safeName,
+    sig,
+  });
+  return `${cleanBase}/dl/${encodedKey}?${qs.toString()}`;
+}
+
+export function verifyIsolatedFileDownloadSignature(params: {
+  key: string;
+  exp: string;
+  disposition: string;
+  filename: string;
+  sig: string;
+  secret: string;
+  nowSec?: number;
+}): { valid: boolean; reason?: string } {
+  if (!params.secret || params.secret.trim().length < 32) {
+    return { valid: false, reason: 'Kunci penandatanganan domain aset belum siap.' };
+  }
+  const cleanKey = params.key.replace(/^\/+/, '');
+  if (!cleanKey || cleanKey.includes('..')) {
+    return { valid: false, reason: 'Path berkas tidak valid.' };
+  }
+  const expNum = Number(params.exp);
+  const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
+  if (!Number.isInteger(expNum) || expNum < nowSec) {
+    return { valid: false, reason: 'Tautan unduhan sudah kedaluwarsa.' };
+  }
+  const disp = params.disposition === 'inline' || params.disposition === 'attachment' ? params.disposition : '';
+  if (!disp) {
+    return { valid: false, reason: 'Mode tampilan berkas tidak valid.' };
+  }
+  const safeName = params.filename.replace(/["\r\n]/g, '_');
+  if (!safeName || !params.sig) {
+    return { valid: false, reason: 'Parameter tautan berkas tidak lengkap.' };
+  }
+  const canonical = `${cleanKey}|${expNum}|${disp}|${safeName}`;
+  const expectedSig = createHmac('sha256', params.secret).update(canonical, 'utf8').digest('hex');
+  const providedBuf = Buffer.from(params.sig.toLowerCase(), 'utf8');
+  const expectedBuf = Buffer.from(expectedSig.toLowerCase(), 'utf8');
+  if (providedBuf.length !== expectedBuf.length || !timingSafeEqual(providedBuf, expectedBuf)) {
+    return { valid: false, reason: 'Tanda tangan tautan unduhan tidak cocok.' };
+  }
+  return { valid: true };
+}
+
 export interface SigV4S3StorageConfig {
   endpoint: string;
   region: string;
@@ -59,6 +122,8 @@ export interface SigV4S3StorageConfig {
   accessKeyId: string;
   secretAccessKey: string;
   forcePathStyle: boolean;
+  publicDownloadBaseUrl?: string;
+  downloadSigningSecret?: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -73,6 +138,8 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
   private readonly accessKeyId: string;
   private readonly secretAccessKey: string;
   private readonly forcePathStyle: boolean;
+  private readonly publicDownloadBaseUrl: string;
+  private readonly downloadSigningSecret: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(config: SigV4S3StorageConfig) {
@@ -82,6 +149,8 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
     this.accessKeyId = config.accessKeyId.trim();
     this.secretAccessKey = config.secretAccessKey.trim();
     this.forcePathStyle = config.forcePathStyle;
+    this.publicDownloadBaseUrl = (config.publicDownloadBaseUrl ?? '').trim().replace(/\/+$/, '');
+    this.downloadSigningSecret = (config.downloadSigningSecret ?? '').trim();
     this.fetchImpl = config.fetchImpl ?? ((input, init) => fetch(input, init));
   }
 
@@ -226,6 +295,20 @@ export class SigV4S3StorageAdapter implements S3StorageAdapter {
     disposition: 'inline' | 'attachment';
     expiresInSec: number;
   }): Promise<string> {
+    if (
+      this.publicDownloadBaseUrl &&
+      this.downloadSigningSecret.length >= 32 &&
+      !this.publicDownloadBaseUrl.includes('r2.cloudflarestorage.com')
+    ) {
+      return signIsolatedFileDownloadUrl({
+        baseUrl: this.publicDownloadBaseUrl,
+        key: params.key,
+        filename: params.filename,
+        disposition: params.disposition,
+        expiresInSec: params.expiresInSec,
+        secret: this.downloadSigningSecret,
+      });
+    }
     const safeName = params.filename.replace(/["\r\n]/g, '_');
     return this.buildPresignedUrl({
       method: 'GET',

@@ -1944,6 +1944,18 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
         .map((r) => ({ ...r }));
     },
 
+    async getBackupRunById(backupId) {
+      const found = backupRunsMap.get(backupId);
+      return found ? { ...found } : null;
+    },
+
+    async markBackupRestoreVerified(backupId, verifiedAt) {
+      const existing = backupRunsMap.get(backupId);
+      if (!existing) return null;
+      existing.restoreVerifiedAt = verifiedAt;
+      return { ...existing };
+    },
+
     async recordBackupRun(params) {
       const now = new Date();
       const entry: StoredBackupRun = {

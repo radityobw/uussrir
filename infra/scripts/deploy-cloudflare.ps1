@@ -21,17 +21,21 @@ $portfolioWorkerLabel = if ($Environment -eq "staging") { "stg" } else { "www" }
 
 $effectiveAppUrl = if ($AppUrl) {
   $AppUrl.TrimEnd('/')
-} elseif ($Environment -eq "staging") {
+}
+elseif ($Environment -eq "staging") {
   "https://stg-app.uussrir.my.id"
-} else {
+}
+else {
   "https://app.uussrir.my.id"
 }
 
 $effectivePortfolioUrl = if ($PortfolioUrl) {
   $PortfolioUrl.TrimEnd('/')
-} elseif ($Environment -eq "staging") {
+}
+elseif ($Environment -eq "staging") {
   "https://stg.uussrir.my.id"
-} else {
+}
+else {
   "https://uussrir.my.id"
 }
 
@@ -47,7 +51,8 @@ function New-HexSecret {
   $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
   try {
     $rng.GetBytes($bytes)
-  } finally {
+  }
+  finally {
     $rng.Dispose()
   }
   return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
@@ -80,7 +85,8 @@ function Invoke-WranglerCapture {
   try {
     $lines = & npx --yes --quiet wrangler @WranglerArgs 2>&1
     $exitCode = $LASTEXITCODE
-  } finally {
+  }
+  finally {
     $ErrorActionPreference = $prevEap
   }
   $text = ($lines | ForEach-Object { $_.ToString() }) -join "`n"
@@ -94,7 +100,7 @@ function Invoke-WranglerCapture {
 function Get-ExistingSecretNames {
   param(
     [string]$ConfigPath,
-    [string[]]$EnvArgs
+    [string[]]$EnvArgs = @()
   )
   $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
   $prevEap = $ErrorActionPreference
@@ -103,17 +109,18 @@ function Get-ExistingSecretNames {
     $wranglerArgs = @("secret", "list", "--config", $ConfigPath) + $EnvArgs
     $lines = & npx --yes --quiet wrangler @wranglerArgs 2>$null
     $exitCode = $LASTEXITCODE
-  } finally {
+  }
+  finally {
     $ErrorActionPreference = $prevEap
   }
   if ($exitCode -ne 0 -or -not $lines) {
-    return $names
+    return ,$names
   }
   $raw = ($lines | ForEach-Object { $_.ToString() }) -join "`n"
   $startIdx = $raw.IndexOf('[')
   $endIdx = $raw.LastIndexOf(']')
   if ($startIdx -lt 0 -or $endIdx -le $startIdx) {
-    return $names
+    return ,$names
   }
   try {
     $parsed = $raw.Substring($startIdx, $endIdx - $startIdx + 1) | ConvertFrom-Json
@@ -122,10 +129,11 @@ function Get-ExistingSecretNames {
         [void]$names.Add([string]$item.name)
       }
     }
-  } catch {
-    return $names
   }
-  return $names
+  catch {
+    return ,$names
+  }
+  return ,$names
 }
 
 Write-Host "== Uus Teaching Workspace: Cloudflare Workers Option A Deploy ($Environment) =="
@@ -142,9 +150,10 @@ Stage-WorkerAssets -DistDir $webDistDir -StageDir $appStageDir
 
 $appConfigPath = Join-Path $RepoRoot "apps\api-worker\wrangler.jsonc"
 $portfolioConfigPath = Join-Path $RepoRoot "apps\portfolio\wrangler.jsonc"
+$filesConfigPath = Join-Path $RepoRoot "apps\files-worker\wrangler.jsonc"
 
 if ($DryRun) {
-  Write-Host "[2/4] Dry-run bundling apps/api-worker ($appWorkerLabel)..."
+  Write-Host "[2/5] Dry-run bundling apps/api-worker ($appWorkerLabel)..."
   Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $appConfigPath) + $envFlags + @("--dry-run")) -StepName "Wrangler dry-run $appWorkerLabel" | Out-Null
 
   if (-not $SkipBuild) {
@@ -155,28 +164,57 @@ if ($DryRun) {
   $portfolioDistDir = Join-Path $RepoRoot "apps\portfolio\dist"
   Stage-WorkerAssets -DistDir $portfolioDistDir -StageDir $portfolioStageDir
 
-  Write-Host "[3/4] Dry-run bundling apps/portfolio ($portfolioWorkerLabel)..."
+  Write-Host "[3/5] Dry-run bundling apps/portfolio ($portfolioWorkerLabel)..."
   Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $portfolioConfigPath) + $envFlags + @("--dry-run")) -StepName "Wrangler dry-run $portfolioWorkerLabel" | Out-Null
+
+  if ($Environment -eq "prod" -and (Test-Path $filesConfigPath)) {
+    Write-Host "[4/5] Dry-run bundling apps/files-worker (files)..."
+    Invoke-WranglerCapture -WranglerArgs @("deploy", "--config", $filesConfigPath, "--dry-run") -StepName "Wrangler dry-run files" | Out-Null
+  }
+
   Write-Host "Dry-run ($Environment) selesai sukses tanpa error."
   exit 0
 }
 
 $secretsFile = Join-Path $RepoRoot ".env.cf.secrets"
+$filesSecretsFile = Join-Path $RepoRoot ".env.files.secrets"
 try {
-  Write-Host "[2/4] Preparing runtime secrets and deploying $appWorkerLabel ($effectiveAppUrl)..."
+  Write-Host "[2/5] Preparing runtime secrets and deploying $appWorkerLabel ($effectiveAppUrl)..."
   $existingSecrets = Get-ExistingSecretNames -ConfigPath $appConfigPath -EnvArgs $envFlags
   $secretPayload = @{}
 
   if ($env:AUTH_SECRET -and $env:AUTH_SECRET.Length -ge 32) {
     $secretPayload.AUTH_SECRET = $env:AUTH_SECRET
-  } elseif ($RotateSecrets -or -not $existingSecrets.Contains("AUTH_SECRET")) {
+  }
+  elseif ($RotateSecrets -or -not $existingSecrets.Contains("AUTH_SECRET")) {
     $secretPayload.AUTH_SECRET = New-HexSecret
   }
 
   if ($env:ENCRYPTION_MASTER_KEY -and $env:ENCRYPTION_MASTER_KEY.Length -ge 32) {
     $secretPayload.ENCRYPTION_MASTER_KEY = $env:ENCRYPTION_MASTER_KEY
-  } elseif ($RotateSecrets -or -not $existingSecrets.Contains("ENCRYPTION_MASTER_KEY")) {
+  }
+  elseif ($RotateSecrets -or -not $existingSecrets.Contains("ENCRYPTION_MASTER_KEY")) {
     $secretPayload.ENCRYPTION_MASTER_KEY = New-HexSecret
+  }
+
+  $sharedFilesSigningSecret = $null
+  if ($env:FILES_SIGNING_SECRET -and $env:FILES_SIGNING_SECRET.Length -ge 32) {
+    $sharedFilesSigningSecret = $env:FILES_SIGNING_SECRET
+    $secretPayload.FILES_SIGNING_SECRET = $sharedFilesSigningSecret
+  }
+  elseif ($Environment -eq "prod") {
+    $existingFilesSecrets = if (Test-Path $filesConfigPath) {
+      Get-ExistingSecretNames -ConfigPath $filesConfigPath -EnvArgs @()
+    }
+    else {
+      New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    }
+    $hasAppFilesSecret = ($null -ne $existingSecrets) -and $existingSecrets.Contains("FILES_SIGNING_SECRET")
+    $hasFilesWorkerSecret = ($null -ne $existingFilesSecrets) -and $existingFilesSecrets.Contains("FILES_SIGNING_SECRET")
+    if ($RotateSecrets -or -not $hasAppFilesSecret -or -not $hasFilesWorkerSecret) {
+      $sharedFilesSigningSecret = New-HexSecret
+      $secretPayload.FILES_SIGNING_SECRET = $sharedFilesSigningSecret
+    }
   }
 
   $optionalSecretNames = @(
@@ -231,7 +269,8 @@ try {
     $secretsJson = $secretPayload | ConvertTo-Json -Compress
     [System.IO.File]::WriteAllText($secretsFile, $secretsJson, [System.Text.UTF8Encoding]::new($false))
     Invoke-WranglerCapture -WranglerArgs (@("secret", "bulk", $secretsFile, "--config", $appConfigPath) + $envFlags) -StepName "Upload secrets $appWorkerLabel" | Out-Null
-  } else {
+  }
+  else {
     Write-Host "Preserving existing AUTH_SECRET and ENCRYPTION_MASTER_KEY on $appWorkerLabel."
   }
 
@@ -241,7 +280,8 @@ try {
   try {
     pnpm --filter @uussrir/portfolio run build
     Assert-LastExitCode "Build apps/portfolio with domain URL"
-  } finally {
+  }
+  finally {
     Remove-Item Env:\VITE_APP_BASE_URL -ErrorAction SilentlyContinue
     Remove-Item Env:\VITE_API_BASE_URL -ErrorAction SilentlyContinue
   }
@@ -250,23 +290,44 @@ try {
   $portfolioDistDir = Join-Path $RepoRoot "apps\portfolio\dist"
   Stage-WorkerAssets -DistDir $portfolioDistDir -StageDir $portfolioStageDir
 
-  Write-Host "[4/4] Deploying $portfolioWorkerLabel ($effectivePortfolioUrl)..."
+  Write-Host "[4/5] Deploying $portfolioWorkerLabel ($effectivePortfolioUrl)..."
   Invoke-WranglerCapture -WranglerArgs (@("deploy", "--config", $portfolioConfigPath) + $envFlags + @("--var", "APP_BASE_URL:$effectiveAppUrl")) -StepName "Deploy $portfolioWorkerLabel" | Out-Null
+
+  if ($Environment -eq "prod" -and (Test-Path $filesConfigPath)) {
+    Write-Host "[5/5] Deploying isolated files asset Worker (https://files.uussrir.my.id)..."
+    Invoke-WranglerCapture -WranglerArgs @("deploy", "--config", $filesConfigPath) -StepName "Deploy files" | Out-Null
+    if ($sharedFilesSigningSecret) {
+      $filesSecretsJson = @{ FILES_SIGNING_SECRET = $sharedFilesSigningSecret } | ConvertTo-Json -Compress
+      [System.IO.File]::WriteAllText($filesSecretsFile, $filesSecretsJson, [System.Text.UTF8Encoding]::new($false))
+      Invoke-WranglerCapture -WranglerArgs @("secret", "bulk", $filesSecretsFile, "--config", $filesConfigPath) -StepName "Upload secrets files" | Out-Null
+    }
+    else {
+      Write-Host "Preserving existing FILES_SIGNING_SECRET on files."
+    }
+  }
 
   Write-Host ""
   Write-Host "Deploy Cloudflare Workers ($Environment) selesai:"
   Write-Host "  Portal & API ($appWorkerLabel) : $effectiveAppUrl"
   Write-Host "  Portofolio ($portfolioWorkerLabel) : $effectivePortfolioUrl"
+  if ($Environment -eq "prod" -and (Test-Path $filesConfigPath)) {
+    Write-Host "  Domain Berkas (files) : https://files.uussrir.my.id"
+  }
   Write-Host ""
   if ($Environment -eq "prod") {
     $effectiveStoreMode = if ($env:STORE_DRIVER) { $env:STORE_DRIVER } else { "postgres (permanen)" }
     $effectiveStorageMode = if ($env:STORAGE_DRIVER) { $env:STORAGE_DRIVER } else { "s3 (Cloudflare R2)" }
     Write-Host "Mode aktif produksi: STORE_DRIVER=$effectiveStoreMode, STORAGE_DRIVER=$effectiveStorageMode."
-  } else {
+  }
+  else {
     Write-Host "Catatan: Staging memakai STORE_DRIVER=memory (pratinjau aman), atau aktifkan PostgreSQL lewat env STORE_DRIVER=postgres."
   }
-} finally {
+}
+finally {
   if (Test-Path $secretsFile) {
     Remove-Item -Path $secretsFile -Force -ErrorAction SilentlyContinue
+  }
+  if (Test-Path $filesSecretsFile) {
+    Remove-Item -Path $filesSecretsFile -Force -ErrorAction SilentlyContinue
   }
 }

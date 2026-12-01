@@ -17,6 +17,13 @@ function shouldRedirectToWorkspace(pathname: string): boolean {
   );
 }
 
+const PORTFOLIO_SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+} as const;
+
 export function createPortfolioFetchHandler() {
   return {
     async fetch(request: Request, env: PortfolioWorkerEnv = {}): Promise<Response> {
@@ -31,12 +38,30 @@ export function createPortfolioFetchHandler() {
       }
 
       if (env.ASSETS?.fetch) {
-        return env.ASSETS.fetch(request);
+        const assetRes = await env.ASSETS.fetch(request);
+        const headers = new Headers(assetRes.headers);
+        for (const [k, v] of Object.entries(PORTFOLIO_SECURITY_HEADERS)) {
+          if (!headers.has(k)) headers.set(k, v);
+        }
+        const contentType = (headers.get('content-type') || '').toLowerCase();
+        if (url.pathname.startsWith('/assets/') && !contentType.includes('text/html')) {
+          headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (contentType.includes('text/html')) {
+          headers.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+        }
+        return new Response(assetRes.body, {
+          status: assetRes.status,
+          statusText: assetRes.statusText,
+          headers,
+        });
       }
 
       return new Response('Halaman tidak ditemukan.', {
         status: 404,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          ...PORTFOLIO_SECURITY_HEADERS,
+        },
       });
     },
   };

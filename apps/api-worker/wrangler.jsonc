@@ -47,7 +47,7 @@
     "EMBEDDING_DRIVER": "local",
     "APP_BASE_URL": "https://app.uussrir.my.id",
     "PUBLIC_PORTFOLIO_URL": "https://uussrir.my.id",
-    "ASSET_PUBLIC_BASE_URL": "https://cef8ce04957df37f9ed06e8d87eeb51e.r2.cloudflarestorage.com/uussrir-files",
+    "ASSET_PUBLIC_BASE_URL": "https://files.uussrir.my.id",
     "PASSWORD_SCRYPT_N": "1024"
   },
   "env": {

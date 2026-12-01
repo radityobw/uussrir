@@ -26,7 +26,11 @@ import {
   LocalDeterministicSTTAdapter,
 } from './multimodal.js';
 import { MemoryJobQueueAdapter, QStashJobQueueAdapter } from './queue.js';
-import { SigV4S3StorageAdapter } from './sigv4-storage.js';
+import {
+  SigV4S3StorageAdapter,
+  signIsolatedFileDownloadUrl,
+  verifyIsolatedFileDownloadSignature,
+} from './sigv4-storage.js';
 import type {
   AIGateway,
   CacheAdapter,
@@ -87,9 +91,11 @@ export {
   ResendEmailAdapter,
   SafeRuleBasedAIGateway,
   SigV4S3StorageAdapter,
+  signIsolatedFileDownloadUrl,
   solveAltchaChallengeForTests,
   testByokProviderConnection,
   TurnstileCaptchaAdapter,
+  verifyIsolatedFileDownloadSignature,
 };
 
 /**
@@ -126,6 +132,8 @@ export function createWorkerAdapters(env: AppEnv): AdapterRegistry {
           accessKeyId: env.S3_ACCESS_KEY_ID,
           secretAccessKey: env.S3_SECRET_ACCESS_KEY,
           forcePathStyle: env.S3_FORCE_PATH_STYLE,
+          publicDownloadBaseUrl: env.ASSET_PUBLIC_BASE_URL,
+          downloadSigningSecret: env.FILES_SIGNING_SECRET,
         })
       : new MemoryS3StorageAdapter(env.ASSET_PUBLIC_BASE_URL, env.AUTH_SECRET);
 

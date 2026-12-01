@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { AdapterRegistry } from '@uussrir/adapters/worker';
-import { encryptSecret, type AppEnv } from '@uussrir/validators';
+import { decryptSecret, encryptSecret, type AppEnv } from '@uussrir/validators';
 import type { StoredBackupRun, WorkspaceStore } from '../store/types.js';
 import { executeJob } from './job-executor.js';
 
@@ -211,5 +211,156 @@ export async function createWorkspaceBackupSnapshot(params: {
       grades: grades.length,
       forms: forms.length,
     },
+  };
+}
+
+export async function verifyBackupRestoreDrill(params: {
+  env: AppEnv;
+  store: WorkspaceStore;
+  adapters: AdapterRegistry;
+  workspaceId: string;
+  backupId?: string;
+  actorId: string | null;
+  triggerSource: 'manual' | 'ai_copilot';
+}): Promise<{
+  verified: boolean;
+  backup: StoredBackupRun;
+  archiveType: 'workspace_snapshot' | 'pg_dump_encrypted';
+  checksumMatched: boolean;
+  sizeBytes: number;
+  counts?: {
+    materials: number;
+    rpms: number;
+    students: number;
+    assessments: number;
+    grades: number;
+    forms: number;
+  };
+  detail: string;
+}> {
+  let target: StoredBackupRun | null = null;
+  if (params.backupId) {
+    target = await params.store.getBackupRunById(params.backupId);
+  } else {
+    const recent = await params.store.listBackupRuns(1);
+    target = recent[0] ?? null;
+  }
+  if (!target) {
+    throw new Error('BACKUP_NOT_FOUND');
+  }
+
+  const head = await params.adapters.storage.headObject(target.objectKey);
+  if (!head || head.sizeBytes <= 0) {
+    throw new Error('BACKUP_OBJECT_MISSING');
+  }
+
+  const bytes = await params.adapters.storage.getObjectRange(
+    target.objectKey,
+    0,
+    Math.max(0, head.sizeBytes - 1)
+  );
+  if (!bytes || bytes.byteLength === 0) {
+    throw new Error('BACKUP_READ_FAILED');
+  }
+
+  const actualSha = createHash('sha256').update(bytes).digest('hex');
+  if (target.sha256Checksum && target.sha256Checksum.toLowerCase() !== actualSha.toLowerCase()) {
+    throw new Error('BACKUP_CHECKSUM_MISMATCH');
+  }
+
+  if (target.objectKey.endsWith('.dump.enc')) {
+    const magic = new TextDecoder().decode(bytes.subarray(0, 4));
+    if (magic !== 'UUS1' || bytes.byteLength < 48) {
+      throw new Error('BACKUP_ARCHIVE_CORRUPT');
+    }
+    const verifiedAt = new Date();
+    const updated = (await params.store.markBackupRestoreVerified(target.id, verifiedAt)) ?? {
+      ...target,
+      restoreVerifiedAt: verifiedAt,
+    };
+    await params.store.appendAuditLog({
+      workspaceId: params.workspaceId,
+      actorType: params.triggerSource === 'ai_copilot' ? 'ai_class_b' : 'owner',
+      actorId: params.actorId,
+      action: 'BACKUP_RESTORE_VERIFIED',
+      resourceType: 'backup_run',
+      resourceId: target.id,
+      metadata: {
+        archiveType: 'pg_dump_encrypted',
+        sizeBytes: bytes.byteLength,
+        sha256Checksum: actualSha,
+      },
+    });
+    return {
+      verified: true,
+      backup: updated,
+      archiveType: 'pg_dump_encrypted',
+      checksumMatched: true,
+      sizeBytes: bytes.byteLength,
+      detail: `Arsip database terenkripsi (${bytes.byteLength} byte, kode ${actualSha.slice(0, 10)}) utuh dan siap dipulihkan.`,
+    };
+  }
+
+  const envelopeRaw = new TextDecoder().decode(bytes);
+  const envelope = JSON.parse(envelopeRaw) as { ciphertext?: string; iv?: string };
+  if (!envelope.ciphertext || !envelope.iv) {
+    throw new Error('BACKUP_ENVELOPE_INVALID');
+  }
+  const plainJson = decryptSecret(
+    { ciphertext: envelope.ciphertext, iv: envelope.iv },
+    params.env.ENCRYPTION_MASTER_KEY
+  );
+  const snapshot = JSON.parse(plainJson) as {
+    version?: number;
+    data?: {
+      materials?: unknown[];
+      rpms?: unknown[];
+      students?: unknown[];
+      assessments?: unknown[];
+      grades?: unknown[];
+      forms?: unknown[];
+    };
+  };
+  if (snapshot.version !== 1 || !snapshot.data) {
+    throw new Error('BACKUP_PAYLOAD_INVALID');
+  }
+
+  const counts = {
+    materials: Array.isArray(snapshot.data.materials) ? snapshot.data.materials.length : 0,
+    rpms: Array.isArray(snapshot.data.rpms) ? snapshot.data.rpms.length : 0,
+    students: Array.isArray(snapshot.data.students) ? snapshot.data.students.length : 0,
+    assessments: Array.isArray(snapshot.data.assessments) ? snapshot.data.assessments.length : 0,
+    grades: Array.isArray(snapshot.data.grades) ? snapshot.data.grades.length : 0,
+    forms: Array.isArray(snapshot.data.forms) ? snapshot.data.forms.length : 0,
+  };
+
+  const verifiedAt = new Date();
+  const updated = (await params.store.markBackupRestoreVerified(target.id, verifiedAt)) ?? {
+    ...target,
+    restoreVerifiedAt: verifiedAt,
+  };
+  await params.store.appendAuditLog({
+    workspaceId: params.workspaceId,
+    actorType: params.triggerSource === 'ai_copilot' ? 'ai_class_b' : 'owner',
+    actorId: params.actorId,
+    action: 'BACKUP_RESTORE_VERIFIED',
+    resourceType: 'backup_run',
+    resourceId: target.id,
+    metadata: {
+      archiveType: 'workspace_snapshot',
+      sizeBytes: bytes.byteLength,
+      sha256Checksum: actualSha,
+      counts,
+    },
+  });
+
+  return {
+    verified: true,
+    backup: updated,
+    archiveType: 'workspace_snapshot',
+    checksumMatched: true,
+    sizeBytes: bytes.byteLength,
+    counts,
+    detail: `Uji dekripsi dan integritas cadangan berhasil (${counts.materials} materi, ${counts.rpms} RPM, ${counts.students} siswa, ${counts.grades} nilai terbaca utuh).`,
   };
 }

@@ -1,0 +1,28 @@
+{
+  "name": "files",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-11-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "alias": {
+    "@uussrir/adapters/worker": "../../packages/adapters/dist/sigv4-storage.js"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "routes": [
+    {
+      "pattern": "files.uussrir.my.id",
+      "custom_domain": true
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FILES_BUCKET",
+      "bucket_name": "uussrir-files"
+    }
+  ]
+}

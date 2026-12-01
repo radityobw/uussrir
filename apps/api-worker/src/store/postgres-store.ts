@@ -3225,5 +3225,41 @@ export function createPostgresWorkspaceStore(
         restoreVerifiedAt: inserted.restoreVerifiedAt,
       };
     },
+
+    async getBackupRunById(backupId) {
+      const [row] = await db.select().from(backupRuns).where(eq(backupRuns.id, backupId)).limit(1);
+      if (!row) return null;
+      return {
+        id: row.id,
+        startedAt: row.startedAt,
+        completedAt: row.completedAt,
+        targetBucket: row.targetBucket,
+        objectKey: row.objectKey,
+        sha256Checksum: row.sha256Checksum,
+        sizeBytes: row.sizeBytes,
+        status: row.status as StoredBackupRun['status'],
+        restoreVerifiedAt: row.restoreVerifiedAt,
+      };
+    },
+
+    async markBackupRestoreVerified(backupId, verifiedAt) {
+      const [updated] = await db
+        .update(backupRuns)
+        .set({ restoreVerifiedAt: verifiedAt })
+        .where(eq(backupRuns.id, backupId))
+        .returning();
+      if (!updated) return null;
+      return {
+        id: updated.id,
+        startedAt: updated.startedAt,
+        completedAt: updated.completedAt,
+        targetBucket: updated.targetBucket,
+        objectKey: updated.objectKey,
+        sha256Checksum: updated.sha256Checksum,
+        sizeBytes: updated.sizeBytes,
+        status: updated.status as StoredBackupRun['status'],
+        restoreVerifiedAt: updated.restoreVerifiedAt,
+      };
+    },
   };
 }

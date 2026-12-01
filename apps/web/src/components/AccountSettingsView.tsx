@@ -25,12 +25,15 @@ import {
   listAuditLogsApi,
   listSystemBackupsApi,
   logoutOtherSessionsApi,
+  purgePublicCacheApi,
   pushOfflineSyncApi,
   runSystemMaintenanceApi,
   setupMfaApi,
   testAiProviderApi,
+  testEmailDeliveryApi,
   testStorageConnectionApi,
   upsertAiProviderApi,
+  verifyBackupRestoreApi,
   verifyMfaApi,
   type AiProviderConfigDto,
   type AuditLogItemDto,
@@ -223,6 +226,12 @@ export function translateAuditAction(action: string): string {
       return 'Menjalankan pembersihan berkas kedaluwarsa sesuai privasi';
     case 'WORKSPACE_BACKUP_CREATED':
       return 'Menyimpan salinan cadangan data ruang kerja';
+    case 'BACKUP_RESTORE_VERIFIED':
+      return 'Memverifikasi integritas dan pemulihan cadangan data';
+    case 'EDGE_CACHE_PURGED_MANUAL':
+      return 'Menyegarkan cache halaman publik sekolah';
+    case 'EMAIL_DELIVERY_TESTED':
+      return 'Menguji pengiriman notifikasi email';
     default:
       return 'Aktivitas keamanan ruang kerja';
   }
@@ -275,6 +284,9 @@ export function AccountSettingsView() {
   const [testingStorage, setTestingStorage] = useState(false);
   const [runningMaintenance, setRunningMaintenance] = useState(false);
   const [creatingBackup, setCreatingBackup] = useState(false);
+  const [verifyingBackupId, setVerifyingBackupId] = useState<string | null>(null);
+  const [purgingCache, setPurgingCache] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
   const runtimeLabel = getRuntimeShellLabel(detectRuntimeShell());
 
   const refreshState = async () => {
@@ -561,6 +573,63 @@ export function AccountSettingsView() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan salinan cadangan data.');
     } finally {
       setCreatingBackup(false);
+    }
+  };
+
+  const handleVerifyBackupRestore = async (backupId: string) => {
+    setErrorMsg(null);
+    setNotice(null);
+    if (offlineMode) {
+      setNotice('Uji pemulihan cadangan memerlukan koneksi ke server.');
+      return;
+    }
+    setVerifyingBackupId(backupId);
+    try {
+      const res = await verifyBackupRestoreApi(backupId);
+      setNotice(res.detail);
+      void refreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memverifikasi arsip cadangan.');
+    } finally {
+      setVerifyingBackupId(null);
+    }
+  };
+
+  const handlePurgePublicCache = async () => {
+    setErrorMsg(null);
+    setNotice(null);
+    if (offlineMode) {
+      setNotice('Penyegaran halaman publik memerlukan koneksi ke server.');
+      return;
+    }
+    setPurgingCache(true);
+    try {
+      const res = await purgePublicCacheApi();
+      setNotice(res.detail);
+      void refreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyegarkan halaman publik.');
+    } finally {
+      setPurgingCache(false);
+    }
+  };
+
+  const handleTestEmailDelivery = async () => {
+    setErrorMsg(null);
+    setNotice(null);
+    if (offlineMode) {
+      setNotice('Uji kirim email memerlukan koneksi ke server.');
+      return;
+    }
+    setTestingEmail(true);
+    try {
+      const res = await testEmailDeliveryApi();
+      setNotice(res.detail);
+      void refreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menguji pengiriman email.');
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -1173,6 +1242,22 @@ export function AccountSettingsView() {
             >
               {creatingBackup ? 'Menyimpan...' : 'Cadangkan Data Sekarang'}
             </button>
+            <button
+              type="button"
+              disabled={purgingCache}
+              onClick={() => void handlePurgePublicCache()}
+              className="cursor-pointer rounded-lg border border-[#0D3B66]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA] disabled:opacity-55"
+            >
+              {purgingCache ? 'Menyegarkan...' : 'Segarkan Halaman Publik'}
+            </button>
+            <button
+              type="button"
+              disabled={testingEmail}
+              onClick={() => void handleTestEmailDelivery()}
+              className="cursor-pointer rounded-lg border border-[#0D3B66]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA] disabled:opacity-55"
+            >
+              {testingEmail ? 'Mengirim...' : 'Uji Kirim Email'}
+            </button>
           </div>
         </div>
         <div className="mt-3 grid gap-3 @xl:grid-cols-3">
@@ -1202,9 +1287,11 @@ export function AccountSettingsView() {
                     : 'bg-[#FEF6E2] text-[#7A5A12]'
                 }`}
               >
-                {runtimeStatus?.fileStorageMode === 'cloud_s3'
-                  ? 'Penyimpanan Awan Aktif'
-                  : 'Sementara (Pratinjau)'}
+                {runtimeStatus?.assetDomainMode === 'isolated_domain'
+                  ? 'Domain Unduhan Aman (files.uussrir.my.id)'
+                  : runtimeStatus?.fileStorageMode === 'cloud_s3'
+                    ? 'Penyimpanan Awan Aktif'
+                    : 'Sementara (Pratinjau)'}
               </span>
             </div>
           </div>
@@ -1291,9 +1378,24 @@ export function AccountSettingsView() {
                       {b.sizeBytes ?? 0} byte | Kode: {b.sha256Checksum ? b.sha256Checksum.slice(0, 12) : '-'}
                     </div>
                   </div>
-                  <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#EAF4EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#2B593F]">
-                    {b.status === 'completed' ? 'Tersimpan' : b.status === 'failed' ? 'Gagal' : 'Proses'}
-                  </span>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {b.restoreVerifiedAt && (
+                      <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#EBF3FA] px-2.5 py-0.5 text-[11px] font-semibold text-[#0D3B66]">
+                        Teruji
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={verifyingBackupId === b.id}
+                      onClick={() => void handleVerifyBackupRestore(b.id)}
+                      className="cursor-pointer rounded-lg border border-[#0D3B66]/30 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA] disabled:opacity-55"
+                    >
+                      {verifyingBackupId === b.id ? 'Menguji...' : 'Uji Pemulihan'}
+                    </button>
+                    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#EAF4EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#2B593F]">
+                      {b.status === 'completed' ? 'Tersimpan' : b.status === 'failed' ? 'Gagal' : 'Proses'}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>

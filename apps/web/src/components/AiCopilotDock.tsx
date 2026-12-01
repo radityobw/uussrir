@@ -243,10 +243,16 @@ function getFriendlyActionTitle(toolName: string): string {
       return 'Cek daftar kesiapan mengajar harian';
     case 'test_storage_connection':
       return 'Uji koneksi penyimpanan berkas';
+    case 'verify_backup_restore':
+      return 'Uji pemulihan cadangan data';
+    case 'test_email_delivery':
+      return 'Uji pengiriman notifikasi email';
     case 'run_maintenance_sweep':
       return 'Jalankan pembersihan berkas otomatis';
     case 'create_workspace_backup_snapshot':
       return 'Buat cadangan data terenkripsi';
+    case 'purge_public_cache':
+      return 'Segarkan cache halaman publik';
     case 'bulk_delete':
       return 'Pindahkan beberapa item ke Tempat Sampah';
     default:
@@ -352,6 +358,8 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
       { label: 'Cek jadwal pembersihan & cadangan', prompt: 'Cek jadwal pembersihan dan status cadangan data' },
       { label: 'Uji penyimpanan berkas awan', prompt: 'Uji koneksi penyimpanan berkas' },
       { label: 'Buat cadangan data sekarang', prompt: 'Cadangkan data sekarang' },
+      { label: 'Uji pemulihan cadangan', prompt: 'Uji pemulihan cadangan data' },
+      { label: 'Segarkan halaman publik', prompt: 'Segarkan cache halaman publik' },
     ],
   },
 ];
