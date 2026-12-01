@@ -222,7 +222,7 @@ describe('Phase 52: Cloudflare Workers Option A Entrypoints & Static Assets Conf
     expect(appCfg.observability?.traces?.enabled).toBe(true);
     expect(appCfg.routes).toEqual([{ pattern: 'app.uussrir.my.id', custom_domain: true }]);
     expect(appCfg.assets?.not_found_handling).toBe('single-page-application');
-    expect(appCfg.assets?.run_worker_first).toEqual(['/api/*', '/healthz', '/internal/*']);
+    expect(appCfg.assets?.run_worker_first).toEqual(['/api/*', '/healthz', '/internal/*', '/assets/*']);
     expect(appCfg.vars?.AUTH_SECRET).toBeUndefined();
     expect(appCfg.vars?.ENCRYPTION_MASTER_KEY).toBeUndefined();
     expect(appCfg.env?.staging?.name).toBe('stg-app');

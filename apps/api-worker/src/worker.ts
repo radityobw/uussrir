@@ -107,7 +107,28 @@ export function createWorkerFetchHandler() {
     async fetch(request: Request, rawEnv: WorkerEnv = {}, ctx?: WorkerExecutionContext): Promise<Response> {
       const url = new URL(request.url);
       if (!isWorkerApiPath(url.pathname) && rawEnv.ASSETS?.fetch) {
-        return rawEnv.ASSETS.fetch(request);
+        const assetRes = await rawEnv.ASSETS.fetch(request);
+        const contentType = (assetRes.headers.get('content-type') || '').toLowerCase();
+        if (url.pathname.startsWith('/assets/') && contentType.includes('text/html')) {
+          return new Response('Not Found', {
+            status: 404,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+            },
+          });
+        }
+        if (!url.pathname.startsWith('/assets/') && contentType.includes('text/html')) {
+          const headers = new Headers(assetRes.headers);
+          headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+          return new Response(assetRes.body, {
+            status: assetRes.status,
+            statusText: assetRes.statusText,
+            headers,
+          });
+        }
+        return assetRes;
       }
 
       const stringEnv = extractStringEnv(rawEnv, url.origin);

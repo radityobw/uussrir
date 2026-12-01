@@ -39,7 +39,7 @@ import {
 import { AcademicCalendarPanel } from './AcademicCalendarPanel';
 import { WorksheetBuilderPanel, buildAutoWorksheetFromRpm } from './WorksheetBuilderPanel';
 import { buildWordHtmlFromStructuredRpm } from './WordProcessorEditor';
-import { FadeContent } from './MotionMicro';
+import { FadeContent, TabTransition } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
@@ -1600,6 +1600,7 @@ export function RpmBuilderView({
         </div>
       )}
 
+      <TabTransition activeKey={tab}>
       {tab === 'editor' && (
         <div className="grid gap-5 @4xl:grid-cols-12">
           {/* Left Panel: Structured RPM Editor */}
@@ -3472,6 +3473,7 @@ export function RpmBuilderView({
           </div>
         </div>
       )}
+      </TabTransition>
 
       {rpmContextMenu && (
         <div

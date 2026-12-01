@@ -25,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { TabTransition } from './MotionMicro';
 import {
   ApiProblemError,
   bulkImportStudentsApi,
@@ -1322,6 +1323,7 @@ export function StudentsClassesView({
         </div>
       )}
 
+      <TabTransition activeKey={tab}>
       {tab === 'students' && (
         <div className="space-y-4">
           {showBulkPanel && (
@@ -2534,6 +2536,7 @@ export function StudentsClassesView({
           </div>
         </div>
       )}
+      </TabTransition>
 
       {manageStudent && (
         <div

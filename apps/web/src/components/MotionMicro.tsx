@@ -1,6 +1,7 @@
 import {
   Fragment,
   useEffect,
+  useRef,
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -328,6 +329,56 @@ export function BorderGlow({
     <div onMouseMove={handleMouseMove} className={`border-glow-shell ${radiusClass} ${className}`}>
       <span aria-hidden="true" className={`border-glow-ring ${radiusClass}`} />
       {children}
+    </div>
+  );
+}
+
+export function TabTransition({
+  activeKey,
+  children,
+  className = '',
+}: {
+  activeKey: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [displayedKey, setDisplayedKey] = useState(activeKey);
+  const [phase, setPhase] = useState<'enter' | 'exiting'>('enter');
+  const latestChildrenRef = useRef<ReactNode>(children);
+  const snapshotRef = useRef<ReactNode>(children);
+
+  latestChildrenRef.current = children;
+  if (activeKey === displayedKey && phase === 'enter') {
+    snapshotRef.current = children;
+  }
+
+  useEffect(() => {
+    if (activeKey === displayedKey) return;
+    if (prefersReducedMotion()) {
+      snapshotRef.current = latestChildrenRef.current;
+      setDisplayedKey(activeKey);
+      setPhase('enter');
+      return;
+    }
+    setPhase('exiting');
+    const timer = window.setTimeout(() => {
+      snapshotRef.current = latestChildrenRef.current;
+      setDisplayedKey(activeKey);
+      setPhase('enter');
+    }, 110);
+    return () => window.clearTimeout(timer);
+  }, [activeKey, displayedKey]);
+
+  const content = phase === 'exiting' ? snapshotRef.current : children;
+
+  return (
+    <div className={`tab-transition-stage ${className}`}>
+      <div
+        key={displayedKey}
+        className={phase === 'exiting' ? 'tab-pane-exiting min-w-0' : 'tab-pane-enter min-w-0'}
+      >
+        {content}
+      </div>
     </div>
   );
 }

@@ -39,7 +39,7 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
-import { FadeContent } from './MotionMicro';
+import { FadeContent, TabTransition } from './MotionMicro';
 import { HoldButton, ScrubField } from './WorkspaceMicro';
 import { generateQrMatrix } from '../lib/qr-svg';
 import { useEscapeKey } from '../lib/useEscapeKey';
@@ -1266,6 +1266,7 @@ export function AssessmentLiveView() {
         </div>
       )}
 
+      <TabTransition activeKey={tab}>
       {tab === 'bank' && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-4 sm:p-5">
@@ -2483,6 +2484,7 @@ export function AssessmentLiveView() {
           )}
         </div>
       )}
+      </TabTransition>
       {quizPreviewOpen && draftQuestions.length > 0 && (() => {
         const safeIdx = Math.min(quizPreviewIdx, draftQuestions.length - 1);
         const currentDraft = draftQuestions[safeIdx];

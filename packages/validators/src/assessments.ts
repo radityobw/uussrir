@@ -279,6 +279,66 @@ export const AiWorkflowConfirmSchema = z.object({
   decision: z.enum(['approve', 'cancel']),
 });
 
+export const AiChatSessionMessageSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  role: z.enum(['teacher', 'assistant']),
+  text: z.string().max(12000),
+  time: z.string().trim().max(40).optional().default(''),
+  statusBadge: z.enum(['selesai', 'butuh_izin', 'dibatalkan', 'perlu_cek']).optional(),
+  attachments: z
+    .array(
+      z.object({
+        filename: z.string().trim().min(1).max(200),
+        mimeType: z.string().trim().min(1).max(120),
+        kind: z.enum(['image', 'video', 'audio', 'document']),
+        sizeBytes: z.number().int().nonnegative().max(100 * 1024 * 1024),
+        extractedTextHint: z.string().max(4000).optional(),
+      })
+    )
+    .max(5)
+    .optional(),
+  meta: z
+    .object({
+      tier: z.number().int().min(0).max(3).optional(),
+      toolName: z.string().max(80).optional(),
+      actionRoute: z.string().max(120).optional(),
+      impactSummary: z.string().max(600).optional(),
+      workflowId: z.string().max(120).optional(),
+      workflowStatus: z.enum(['awaiting_confirmation', 'completed', 'cancelled']).optional(),
+      mutationSnapshotId: z.string().max(120).optional(),
+      undone: z.boolean().optional(),
+      providerNote: z.string().max(240).optional(),
+    })
+    .optional(),
+});
+
+export type AiChatSessionMessageInput = z.infer<typeof AiChatSessionMessageSchema>;
+
+export interface AiChatSessionRecord {
+  id: string;
+  workspaceId: string;
+  title: string;
+  pinned: boolean;
+  activeRouteHint?: string;
+  messages: AiChatSessionMessageInput[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const CreateAiChatSessionSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  pinned: z.boolean().optional().default(false),
+  activeRouteHint: z.string().trim().max(120).optional(),
+  messages: z.array(AiChatSessionMessageSchema).max(120).optional(),
+});
+
+export const UpdateAiChatSessionSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  pinned: z.boolean().optional(),
+  activeRouteHint: z.string().trim().max(120).optional(),
+  messages: z.array(AiChatSessionMessageSchema).max(120).optional(),
+});
+
 export const AiBatchActionItemSchema = z.object({
   toolName: z.string().trim().min(2).max(80),
   args: z.record(z.unknown()).default({}),

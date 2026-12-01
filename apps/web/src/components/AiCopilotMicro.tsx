@@ -266,7 +266,8 @@ export function VoicePill({
         type="button"
         onClick={onStart}
         title="Rekam suara langsung"
-        className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#F2EDE4]"
+        aria-label="Rekam suara langsung"
+        className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#E2D9C8] bg-[#FAF8F5] px-2 py-1 text-[11px] font-semibold text-[#0D3B66] transition-colors hover:border-[#C4B7A0] hover:bg-[#F2EDE4]"
       >
         <Mic className="h-3 w-3 shrink-0 text-[#D65A71]" />
         <span>Rekam</span>
@@ -394,6 +395,8 @@ export function PromptBar({
   onDrop,
   topNotice,
   toolbar,
+  voiceSlot,
+  recordingSlot,
 }: {
   id?: string;
   value: string;
@@ -422,6 +425,8 @@ export function PromptBar({
   onDrop: (e: React.DragEvent<HTMLFormElement>) => void;
   topNotice?: ReactNode;
   toolbar?: ReactNode;
+  voiceSlot?: ReactNode;
+  recordingSlot?: ReactNode;
 }) {
   const [openMenu, setOpenMenu] = useState<'none' | 'command' | 'source' | 'model' | 'effort'>('none');
   const [activeOptionIdx, setActiveOptionIdx] = useState(0);
@@ -795,13 +800,16 @@ export function PromptBar({
 
         {toolbar}
 
+        {recordingSlot ? (
+          <div className="mt-2 border-t border-[#F2EDE4] pt-2">{recordingSlot}</div>
+        ) : (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#F2EDE4] pt-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             {sources.length > 0 && (
               <button
                 type="button"
                 onClick={() => setOpenMenu((m) => (m === 'source' ? 'none' : 'source'))}
-                title="Tambah sumber konteks atau berkas (@)"
+                title="Tambah sumber konteks atau lampiran (@)"
                 aria-label="Tambah konteks atau lampiran"
                 className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                   openMenu === 'source'
@@ -810,7 +818,7 @@ export function PromptBar({
                 }`}
               >
                 <Plus className="h-3 w-3 shrink-0" />
-                <span>@</span>
+                <span>Lampirkan</span>
               </button>
             )}
 
@@ -856,6 +864,8 @@ export function PromptBar({
                 <span>{selectedEffort}</span>
               </button>
             )}
+
+            {voiceSlot}
           </div>
 
           {busy ? (
@@ -879,6 +889,7 @@ export function PromptBar({
             </button>
           )}
         </div>
+        )}
       </div>
     </form>
   );

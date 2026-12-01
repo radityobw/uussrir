@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { TabTransition } from './MotionMicro';
 import {
   changePasswordApi,
   deleteAiProviderApi,
@@ -171,6 +172,14 @@ export function translateAuditAction(action: string): string {
       return 'Asisten AI membuat draf paket kuis atau ujian';
     case 'AI_GRADE_CREATED':
       return 'Asisten AI mencatat entri nilai siswa';
+    case 'AI_SESSION_CREATED':
+      return 'Membuat sesi obrolan Asisten Mengajar baru';
+    case 'AI_SESSION_RENAMED':
+      return 'Mengubah nama sesi obrolan Asisten Mengajar';
+    case 'AI_SESSION_UPDATED':
+      return 'Memperbarui catatan sesi obrolan Asisten Mengajar';
+    case 'AI_SESSION_DELETED':
+      return 'Menghapus sesi obrolan Asisten Mengajar';
     case 'AI_LKM_MATERIAL_PUBLISHED':
       return 'Asisten AI menerbitkan LKM ke Bahan Ajar';
     case 'AI_WORD_DOCUMENT_PUBLISHED_MATERIAL':
@@ -631,6 +640,7 @@ export function AccountSettingsView() {
         </div>
       )}
 
+      <TabTransition activeKey={activeTab}>
       {activeTab === 'security' && (
         <div className="space-y-5">
       {/* Ubah Kata Sandi Akun */}
@@ -1133,6 +1143,7 @@ export function AccountSettingsView() {
       </div>
         </div>
       )}
+      </TabTransition>
     </div>
   );
 }

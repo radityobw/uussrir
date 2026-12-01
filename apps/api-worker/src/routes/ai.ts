@@ -7,18 +7,23 @@ import {
   AiEvaluateEssaySchema,
   AiWorkflowConfirmSchema,
   createProblem,
+  CreateAiChatSessionSchema,
   encryptSecret,
   maskApiKey,
   pseudonymizeStudentText,
+  UpdateAiChatSessionSchema,
   UpsertAiProviderConfigSchema,
   type AppEnv,
 } from '@uussrir/validators';
 import {
   COPILOT_TOOL_CATALOG,
+  createAiChatSessionRecord,
+  deleteAiChatSessionRecord,
   executeBatchWorkflowItems,
   executeTier0Tool,
   executeTier1Tool,
   executeTier2Tool,
+  listAiChatSessions,
   prepareTier2Workflow,
   resolveCopilotIntent,
   TIER_0_READ_TOOLS,
@@ -26,6 +31,7 @@ import {
   TIER_2_CONFIRM_TOOLS,
   TIER_3_FORBIDDEN_TOOLS,
   undoCopilotMutation,
+  updateAiChatSessionRecord,
 } from '../ai/copilot-crud-engine.js';
 import type { WorkspaceStore } from '../store/types.js';
 import { problemJson, requireOwnerRole, requireSession } from './http.js';
@@ -213,6 +219,7 @@ export function registerAiRoutes(
     if (TIER_2_CONFIRM_TOOLS.has(tool)) {
       const prepared = await prepareTier2Workflow({
         store: deps.store,
+        cache: deps.adapters.cache,
         workspaceId: auth.user.workspaceId,
         toolName: tool,
         args,
@@ -241,6 +248,7 @@ export function registerAiRoutes(
     if (TIER_1_REVERSIBLE_TOOLS.has(tool)) {
       const outcome = await executeTier1Tool({
         store: deps.store,
+        cache: deps.adapters.cache,
         workspaceId: auth.user.workspaceId,
         actorId: auth.user.id,
         toolName: tool,
@@ -284,6 +292,7 @@ export function registerAiRoutes(
 
     const tier0 = await executeTier0Tool({
       store: deps.store,
+      cache: deps.adapters.cache,
       workspaceId: auth.user.workspaceId,
       toolName: TIER_0_READ_TOOLS.has(tool) ? tool : 'list_materials',
       args: { ...args, search: args.search ?? querySeed },
@@ -298,6 +307,7 @@ export function registerAiRoutes(
       reply: tier0.reply,
       actionRoute: tier0.actionRoute,
       materialsCount: tier0.materialsCount,
+      ...(tier0.data ?? {}),
       attachmentsReceived: {
         count: attachments.length,
         kinds: attachmentKinds,
@@ -418,6 +428,7 @@ export function registerAiRoutes(
 
     await undoCopilotMutation({
       store: deps.store,
+      cache: deps.adapters.cache,
       workspaceId: auth.user.workspaceId,
       actorId: auth.user.id,
       snapshot: snap,
@@ -602,5 +613,134 @@ export function registerAiRoutes(
       PROVIDER_TTL_SEC
     );
     return c.json({ ok: true });
+  });
+
+  // === AI Chatroom Sessions CRUD (Owner-Only) ===
+  app.get('/api/v1/ai/sessions', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const sessions = await listAiChatSessions(deps.adapters.cache, auth.user.workspaceId);
+    return c.json({ sessions });
+  });
+
+  app.post('/api/v1/ai/sessions', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = CreateAiChatSessionSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 422,
+          code: 'VALIDATION_FAILED',
+          title: 'Data Sesi Obrolan Tidak Valid',
+          detail: parsed.error.issues[0]?.message ?? 'Periksa judul atau isi sesi obrolan.',
+        })
+      );
+    }
+
+    const session = await createAiChatSessionRecord(deps.adapters.cache, auth.user.workspaceId, parsed.data);
+    await deps.store.appendAuditLog({
+      workspaceId: auth.user.workspaceId,
+      actorType: 'owner',
+      actorId: auth.user.id,
+      action: 'AI_SESSION_CREATED',
+      resourceType: 'ai_chat_session',
+      resourceId: session.id,
+      metadata: { title: session.title },
+    });
+    return c.json({ session }, 201);
+  });
+
+  app.patch('/api/v1/ai/sessions/:id', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const raw = await c.req.json().catch(() => null);
+    const parsed = UpdateAiChatSessionSchema.safeParse(raw);
+    if (!parsed.success) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 422,
+          code: 'VALIDATION_FAILED',
+          title: 'Pembaruan Sesi Obrolan Tidak Valid',
+          detail: parsed.error.issues[0]?.message ?? 'Periksa data perubahan sesi obrolan.',
+        })
+      );
+    }
+
+    const res = await updateAiChatSessionRecord(
+      deps.adapters.cache,
+      auth.user.workspaceId,
+      c.req.param('id'),
+      parsed.data
+    );
+    if (!res) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 404,
+          code: 'AI_SESSION_NOT_FOUND',
+          title: 'Sesi Obrolan Tidak Ditemukan',
+          detail: 'Ruang obrolan yang dipilih tidak tersedia.',
+        })
+      );
+    }
+
+    await deps.store.appendAuditLog({
+      workspaceId: auth.user.workspaceId,
+      actorType: 'owner',
+      actorId: auth.user.id,
+      action: 'AI_SESSION_UPDATED',
+      resourceType: 'ai_chat_session',
+      resourceId: res.updated.id,
+      metadata: { title: res.updated.title, pinned: res.updated.pinned },
+    });
+    return c.json({ session: res.updated });
+  });
+
+  app.delete('/api/v1/ai/sessions/:id', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const deleted = await deleteAiChatSessionRecord(
+      deps.adapters.cache,
+      auth.user.workspaceId,
+      c.req.param('id')
+    );
+    if (!deleted) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 404,
+          code: 'AI_SESSION_NOT_FOUND',
+          title: 'Sesi Obrolan Tidak Ditemukan',
+          detail: 'Ruang obrolan yang ingin dihapus tidak ditemukan.',
+        })
+      );
+    }
+
+    await deps.store.appendAuditLog({
+      workspaceId: auth.user.workspaceId,
+      actorType: 'owner',
+      actorId: auth.user.id,
+      action: 'AI_SESSION_DELETED',
+      resourceType: 'ai_chat_session',
+      resourceId: deleted.id,
+      metadata: { title: deleted.title },
+    });
+    return c.json({ deleted: true, sessionId: deleted.id });
   });
 }

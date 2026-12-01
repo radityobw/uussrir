@@ -10,6 +10,8 @@ import {
   sanitizeCopilotMarkdown,
   sanitizeRichDocumentHtml,
   SMPN4_SERANG_2026_2027_EVENTS,
+  type AiChatSessionMessageInput,
+  type AiChatSessionRecord,
   type AppEnv,
   type CalendarEvent,
   type CalendarWeekday,
@@ -66,6 +68,7 @@ export const TIER_2_CONFIRM_TOOLS = new Set<string>([
   'delete_calendar_event',
   'delete_assessment',
   'delete_grade',
+  'delete_ai_session',
   'bulk_delete',
   'permanent_delete',
 ]);
@@ -102,6 +105,8 @@ export const TIER_1_REVERSIBLE_TOOLS = new Set<string>([
   'update_assessment',
   'create_manual_grade',
   'update_grade',
+  'create_ai_session',
+  'rename_ai_session',
 ]);
 
 export const TIER_0_READ_TOOLS = new Set<string>([
@@ -125,6 +130,7 @@ export const TIER_0_READ_TOOLS = new Set<string>([
   'list_grades',
   'list_grading_jobs',
   'list_trash',
+  'list_ai_sessions',
 ]);
 
 export const COPILOT_TOOL_CATALOG: CopilotToolMeta[] = [
@@ -206,7 +212,107 @@ export const COPILOT_TOOL_CATALOG: CopilotToolMeta[] = [
   { name: 'delete_grade', tier: 2, module: 'grades', label: 'Hapus Entri Nilai', description: 'Menghapus catatan nilai dari Daftar Nilai.' },
   { name: 'list_trash', tier: 0, module: 'trash', label: 'Lihat Tempat Sampah', description: 'Melihat item yang baru dihapus dan siap dipulihkan.' },
   { name: 'restore_trash_item', tier: 2, module: 'trash', label: 'Pulihkan dari Tempat Sampah', description: 'Mengembalikan data terhapus agar aktif lagi.' },
+  { name: 'list_ai_sessions', tier: 0, module: 'ai_sessions', label: 'Lihat Daftar Sesi Obrolan', description: 'Melihat daftar ruang obrolan Asisten Mengajar yang tersimpan.' },
+  { name: 'create_ai_session', tier: 1, module: 'ai_sessions', label: 'Buat Sesi Obrolan Baru', description: 'Membuka ruang obrolan baru untuk topik kerja berbeda.' },
+  { name: 'rename_ai_session', tier: 1, module: 'ai_sessions', label: 'Ubah Nama Sesi Obrolan', description: 'Mengganti judul ruang obrolan Asisten Mengajar.' },
+  { name: 'delete_ai_session', tier: 2, module: 'ai_sessions', label: 'Hapus Sesi Obrolan', description: 'Menghapus ruang obrolan Asisten Mengajar yang dipilih.' },
 ];
+
+export const AI_CHAT_SESSION_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+function aiChatSessionsCacheKey(workspaceId: string): string {
+  return `ai:chatrooms:${workspaceId}`;
+}
+
+function sortChatSessions(sessions: AiChatSessionRecord[]): AiChatSessionRecord[] {
+  return [...sessions].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
+export async function listAiChatSessions(
+  cache: AdapterRegistry['cache'] | undefined,
+  workspaceId: string
+): Promise<AiChatSessionRecord[]> {
+  if (!cache) return [];
+  const items = (await cache.get<AiChatSessionRecord[]>(aiChatSessionsCacheKey(workspaceId))) ?? [];
+  return sortChatSessions(items);
+}
+
+export async function createAiChatSessionRecord(
+  cache: AdapterRegistry['cache'] | undefined,
+  workspaceId: string,
+  input: {
+    title?: string;
+    pinned?: boolean;
+    activeRouteHint?: string;
+    messages?: AiChatSessionMessageInput[];
+  }
+): Promise<AiChatSessionRecord> {
+  const existing = await listAiChatSessions(cache, workspaceId);
+  const now = new Date().toISOString();
+  const title = (input.title ?? '').trim().slice(0, 120) || 'Obrolan Baru';
+  const created: AiChatSessionRecord = {
+    id: `chat-${randomUUID().slice(0, 12)}`,
+    workspaceId,
+    title,
+    pinned: Boolean(input.pinned),
+    activeRouteHint: input.activeRouteHint,
+    messages: (input.messages ?? []).slice(-120),
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (cache) {
+    const next = sortChatSessions([created, ...existing]).slice(0, 50);
+    await cache.set(aiChatSessionsCacheKey(workspaceId), next, AI_CHAT_SESSION_CACHE_TTL_SECONDS);
+  }
+  return created;
+}
+
+export async function updateAiChatSessionRecord(
+  cache: AdapterRegistry['cache'] | undefined,
+  workspaceId: string,
+  sessionId: string,
+  patch: {
+    title?: string;
+    pinned?: boolean;
+    activeRouteHint?: string;
+    messages?: AiChatSessionMessageInput[];
+  }
+): Promise<{ previous: AiChatSessionRecord; updated: AiChatSessionRecord } | null> {
+  const existing = await listAiChatSessions(cache, workspaceId);
+  const target = existing.find((s) => s.id === sessionId);
+  if (!target) return null;
+  const updated: AiChatSessionRecord = {
+    ...target,
+    title: patch.title !== undefined ? patch.title.trim().slice(0, 120) || target.title : target.title,
+    pinned: patch.pinned !== undefined ? Boolean(patch.pinned) : target.pinned,
+    activeRouteHint: patch.activeRouteHint !== undefined ? patch.activeRouteHint : target.activeRouteHint,
+    messages: patch.messages !== undefined ? patch.messages.slice(-120) : target.messages,
+    updatedAt: new Date().toISOString(),
+  };
+  if (cache) {
+    const next = sortChatSessions(existing.map((s) => (s.id === sessionId ? updated : s))).slice(0, 50);
+    await cache.set(aiChatSessionsCacheKey(workspaceId), next, AI_CHAT_SESSION_CACHE_TTL_SECONDS);
+  }
+  return { previous: target, updated };
+}
+
+export async function deleteAiChatSessionRecord(
+  cache: AdapterRegistry['cache'] | undefined,
+  workspaceId: string,
+  sessionId: string
+): Promise<AiChatSessionRecord | null> {
+  const existing = await listAiChatSessions(cache, workspaceId);
+  const target = existing.find((s) => s.id === sessionId);
+  if (!target) return null;
+  if (cache) {
+    const next = existing.filter((s) => s.id !== sessionId);
+    await cache.set(aiChatSessionsCacheKey(workspaceId), next, AI_CHAT_SESSION_CACHE_TTL_SECONDS);
+  }
+  return target;
+}
 
 export interface ResolvedIntent {
   tool: string;
@@ -491,6 +597,47 @@ export function resolveCopilotIntent(params: {
       tool: 'restore_trash_item',
       args: { query: cleanQuotedOrTrailingText(m?.[1] ?? trimmed) },
     };
+  }
+
+  // AI Chatroom Sessions (CRUD parity) - evaluate before generic "kelas" rules
+  if (/\b(?:sesi\s+obrolan|chatroom|ruang\s+obrolan|riwayat\s+obrolan|obrolan\s+baru)\b/i.test(lower)) {
+    if (isDelete) {
+      const m = trimmed.match(/(?:hapus|buang)\s+(?:sesi\s+obrolan|chatroom|ruang\s+obrolan|obrolan)\s*(.+)?$/i);
+      return {
+        tool: 'delete_ai_session',
+        args: { query: cleanQuotedOrTrailingText(m?.[1] ?? '') },
+      };
+    }
+    if (isUpdate || /\b(?:ubah\s+nama|ganti\s+nama|rename)\b/i.test(lower)) {
+      const pairMatch = trimmed.match(
+        /(?:sesi\s+obrolan|chatroom|ruang\s+obrolan|obrolan)\s+(.+?)\s+(?:menjadi|jadi|ke)\s+(.+)$/i
+      );
+      if (pairMatch) {
+        return {
+          tool: 'rename_ai_session',
+          args: {
+            query: cleanQuotedOrTrailingText(pairMatch[1]),
+            newTitle: cleanQuotedOrTrailingText(pairMatch[2]),
+          },
+        };
+      }
+      const singleMatch = trimmed.match(/(?:menjadi|jadi|ke)\s+(.+)$/i);
+      return {
+        tool: 'rename_ai_session',
+        args: { newTitle: cleanQuotedOrTrailingText(singleMatch?.[1] ?? trimmed) },
+      };
+    }
+    if (isCreate || /\bobrolan\s+baru\b/i.test(lower)) {
+      const titleMatch = trimmed.match(
+        /(?:sesi\s+obrolan(?:\s+baru)?|chatroom(?:\s+baru)?|ruang\s+obrolan(?:\s+baru)?|obrolan\s+baru)\s*(?:berjudul|bernama|tentang|:)?\s*(.+)?$/i
+      );
+      const extracted = cleanQuotedOrTrailingText(titleMatch?.[1] ?? '');
+      return {
+        tool: 'create_ai_session',
+        args: { title: extracted.length >= 2 ? extracted : 'Obrolan Baru' },
+      };
+    }
+    return { tool: 'list_ai_sessions', args: {} };
   }
 
   // Promote / move student to another class (Tier 2)
@@ -1204,13 +1351,14 @@ export function resolveCopilotIntent(params: {
 
 export async function executeTier0Tool(params: {
   store: WorkspaceStore;
+  cache?: AdapterRegistry['cache'];
   workspaceId: string;
   toolName: string;
   args: Record<string, unknown>;
   message: string;
   attachmentSummary: string;
 }): Promise<Tier0Outcome> {
-  const { store, workspaceId, toolName, args, message, attachmentSummary } = params;
+  const { store, cache, workspaceId, toolName, args, message, attachmentSummary } = params;
 
   switch (toolName) {
     case 'workspace_overview': {
@@ -1522,6 +1670,21 @@ export async function executeTier0Tool(params: {
         ),
       };
     }
+    case 'list_ai_sessions': {
+      const sessions = await listAiChatSessions(cache, workspaceId);
+      const sample = sessions.slice(0, 8).map((s) => `${s.title} (${s.messages.length} pesan)`).join(', ');
+      return {
+        toolName,
+        materialsCount: sessions.length,
+        actionRoute: '/teacher/dashboard',
+        reply: sanitizeCopilotMarkdown(
+          sessions.length > 0
+            ? `Terdapat ${sessions.length} sesi obrolan tersimpan: ${sample}.${attachmentSummary}`
+            : `Belum ada sesi obrolan tambahan tersimpan di server.${attachmentSummary}`
+        ),
+        data: { sessions },
+      };
+    }
     case 'list_materials':
     default: {
       const searchSeed = String(args.search ?? message ?? '').trim().slice(0, 80) || 'materi';
@@ -1544,12 +1707,13 @@ export async function executeTier0Tool(params: {
 
 export async function executeTier1Tool(params: {
   store: WorkspaceStore;
+  cache?: AdapterRegistry['cache'];
   workspaceId: string;
   actorId: string;
   toolName: string;
   args: Record<string, unknown>;
 }): Promise<TierExecutionOutcome> {
-  const { store, workspaceId, actorId, toolName, args } = params;
+  const { store, cache, workspaceId, actorId, toolName, args } = params;
 
   const logMutationAudit = async (action: string, resourceType: string, resourceId: string, metadata: Record<string, unknown>) => {
     await store.appendAuditLog({
@@ -2898,6 +3062,74 @@ export async function executeTier1Tool(params: {
     };
   }
 
+  if (toolName === 'create_ai_session') {
+    const rawTitle = String(args.title ?? 'Obrolan Baru').trim().slice(0, 120);
+    const created = await createAiChatSessionRecord(cache, workspaceId, {
+      title: rawTitle.length >= 2 ? rawTitle : 'Obrolan Baru',
+      pinned: args.pinned === true,
+      activeRouteHint: typeof args.activeRouteHint === 'string' ? args.activeRouteHint : undefined,
+    });
+    const snap = await store.createAiMutationSnapshot({
+      workspaceId,
+      targetTable: 'ai_chat_sessions',
+      targetId: created.id,
+      operation: 'soft_delete',
+      beforeState: { createdByAi: true, title: created.title },
+    });
+    await logMutationAudit('AI_SESSION_CREATED', 'ai_chat_session', created.id, { title: created.title });
+    return {
+      ok: true,
+      reply: sanitizeCopilotMarkdown(
+        `Sesi obrolan baru "${created.title}" berhasil dibuat. Klik Batalkan Perubahan bila ingin menghapusnya kembali.`
+      ),
+      actionRoute: '/teacher/dashboard',
+      mutatedModule: 'ai_sessions',
+      mutationSnapshot: snap,
+      data: { session: created },
+    };
+  }
+
+  if (toolName === 'rename_ai_session') {
+    const sessions = await listAiChatSessions(cache, workspaceId);
+    const explicitId = typeof args.sessionId === 'string' ? args.sessionId.trim() : '';
+    const newTitle = String(args.newTitle ?? args.title ?? '').trim().slice(0, 120);
+    const target = explicitId
+      ? sessions.find((s) => s.id === explicitId) ?? null
+      : findBestByNameOrId(sessions, undefined, args.query, (s) => s.id, (s) => s.title) ?? sessions[0] ?? null;
+    if (!target || newTitle.length < 2) {
+      return {
+        ok: false,
+        statusCode: 404,
+        errorCode: 'AI_SESSION_NOT_FOUND',
+        errorTitle: 'Sesi Obrolan Tidak Ditemukan',
+        errorDetail: 'Pilih sesi obrolan yang tersedia dan masukkan nama baru minimal 2 karakter.',
+        reply: 'Sesi obrolan tidak ditemukan atau judul baru terlalu singkat.',
+        actionRoute: '/teacher/dashboard',
+        mutatedModule: 'ai_sessions',
+      };
+    }
+    const snap = await store.createAiMutationSnapshot({
+      workspaceId,
+      targetTable: 'ai_chat_sessions',
+      targetId: target.id,
+      operation: 'update',
+      beforeState: { title: target.title, pinned: target.pinned },
+    });
+    const res = await updateAiChatSessionRecord(cache, workspaceId, target.id, { title: newTitle });
+    await logMutationAudit('AI_SESSION_RENAMED', 'ai_chat_session', target.id, {
+      oldTitle: target.title,
+      newTitle,
+    });
+    return {
+      ok: true,
+      reply: sanitizeCopilotMarkdown(`Judul sesi obrolan diubah dari "${target.title}" menjadi "${newTitle}".`),
+      actionRoute: '/teacher/dashboard',
+      mutatedModule: 'ai_sessions',
+      mutationSnapshot: snap,
+      data: { session: res?.updated ?? target },
+    };
+  }
+
   return {
     ok: false,
     statusCode: 422,
@@ -2912,6 +3144,7 @@ export async function executeTier1Tool(params: {
 
 export async function prepareTier2Workflow(params: {
   store: WorkspaceStore;
+  cache?: AdapterRegistry['cache'];
   workspaceId: string;
   toolName: string;
   args: Record<string, unknown>;
@@ -2920,7 +3153,7 @@ export async function prepareTier2Workflow(params: {
   impactSummary: string;
   actionRoute: string;
 }> {
-  const { store, workspaceId, toolName, args } = params;
+  const { store, cache, workspaceId, toolName, args } = params;
   const enriched = { ...args };
   let impactSummary = 'Perubahan ini mengubah data penting atau menghapus entri ke Tempat Sampah.';
   let actionRoute = '/teacher/dashboard';
@@ -3050,6 +3283,13 @@ export async function prepareTier2Workflow(params: {
     const match = findBestByNameOrId(trash, args.recordId, args.query, (t) => t.id, (t) => t.entityTitleSnapshot || t.entityId);
     if (match) enriched.recordId = match.id;
     impactSummary = `Data${match?.entityTitleSnapshot ? ` "${match.entityTitleSnapshot}"` : ''} akan dipulihkan dari Tempat Sampah.`;
+  } else if (toolName === 'delete_ai_session') {
+    actionRoute = '/teacher/dashboard';
+    const sessions = await listAiChatSessions(cache, workspaceId);
+    const match =
+      findBestByNameOrId(sessions, args.sessionId, args.query, (s) => s.id, (s) => s.title) ?? sessions[0] ?? null;
+    if (match) enriched.sessionId = match.id;
+    impactSummary = `Sesi obrolan Asisten Mengajar${match ? ` "${match.title}"` : ''} beserta riwayat pesannya akan dihapus.`;
   } else if (toolName.startsWith('delete_') || toolName === 'bulk_delete') {
     actionRoute = toolName.includes('grade')
       ? '/teacher/grades'
@@ -3844,6 +4084,29 @@ export async function executeTier2Tool(params: {
     return { ok: true, reply: sanitizeCopilotMarkdown(`Nilai ${target.studentNameSnapshot} (${target.assessmentTitleSnapshot}) berhasil dihapus.`), actionRoute: '/teacher/grades', mutatedModule: 'grades' };
   }
 
+  if (toolName === 'delete_ai_session') {
+    const sessions = await listAiChatSessions(adapters.cache, workspaceId);
+    const target =
+      findBestByNameOrId(sessions, args.sessionId, args.query, (s) => s.id, (s) => s.title) ?? sessions[0] ?? null;
+    if (!target) {
+      return {
+        ok: false,
+        reply: 'Sesi obrolan tidak ditemukan.',
+        actionRoute: '/teacher/dashboard',
+        mutatedModule: 'ai_sessions',
+      };
+    }
+    await deleteAiChatSessionRecord(adapters.cache, workspaceId, target.id);
+    await logTier2('AI_SESSION_DELETED', 'ai_chat_session', target.id, { title: target.title });
+    return {
+      ok: true,
+      reply: sanitizeCopilotMarkdown(`Sesi obrolan "${target.title}" berhasil dihapus.`),
+      actionRoute: '/teacher/dashboard',
+      mutatedModule: 'ai_sessions',
+      data: { deletedSessionId: target.id },
+    };
+  }
+
   if (toolName === 'permanent_delete') {
     return {
       ok: false,
@@ -3863,11 +4126,12 @@ export async function executeTier2Tool(params: {
 
 export async function undoCopilotMutation(params: {
   store: WorkspaceStore;
+  cache?: AdapterRegistry['cache'];
   workspaceId: string;
   actorId: string;
   snapshot: StoredAiMutationSnapshot;
 }): Promise<void> {
-  const { store, workspaceId, actorId, snapshot } = params;
+  const { store, cache, workspaceId, actorId, snapshot } = params;
   const { targetTable, targetId, beforeState } = snapshot;
   const createdByAi = beforeState.createdByAi === true;
   const purgeAt = computePurgeAt();
@@ -4011,6 +4275,17 @@ export async function undoCopilotMutation(params: {
         reason: 'Dikembalikan lewat 1-Click Undo Asisten',
       });
     }
+    return;
+  }
+  if (targetTable === 'ai_chat_sessions') {
+    if (createdByAi) {
+      await deleteAiChatSessionRecord(cache, workspaceId, targetId);
+    } else if (typeof beforeState.title === 'string') {
+      await updateAiChatSessionRecord(cache, workspaceId, targetId, {
+        title: beforeState.title,
+        pinned: typeof beforeState.pinned === 'boolean' ? beforeState.pinned : undefined,
+      });
+    }
   }
 }
 
@@ -4040,7 +4315,7 @@ export async function executeBatchWorkflowItems(params: {
     const toolName = item.toolName;
     const args = item.args ?? {};
     if (TIER_1_REVERSIBLE_TOOLS.has(toolName)) {
-      const outcome = await executeTier1Tool({ store, workspaceId, actorId, toolName, args });
+      const outcome = await executeTier1Tool({ store, cache: adapters.cache, workspaceId, actorId, toolName, args });
       results.push({
         index: i,
         toolName,

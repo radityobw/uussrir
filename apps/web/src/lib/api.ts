@@ -1843,6 +1843,77 @@ export async function undoAiMutationApi(snapshotId: string): Promise<{ undone: b
   });
 }
 
+export interface AiChatSessionMessageDto {
+  id: string;
+  role: 'teacher' | 'assistant';
+  text: string;
+  time: string;
+  statusBadge?: 'selesai' | 'butuh_izin' | 'dibatalkan' | 'perlu_cek';
+  attachments?: AiChatAttachmentInput[];
+  meta?: {
+    tier?: number;
+    toolName?: string;
+    actionRoute?: string;
+    impactSummary?: string;
+    workflowId?: string;
+    workflowStatus?: 'awaiting_confirmation' | 'completed' | 'cancelled';
+    mutationSnapshotId?: string;
+    undone?: boolean;
+    providerNote?: string;
+  };
+}
+
+export interface AiChatSessionDto {
+  id: string;
+  workspaceId: string;
+  title: string;
+  pinned: boolean;
+  activeRouteHint?: string;
+  messages: AiChatSessionMessageDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function listAiChatSessionsApi(): Promise<AiChatSessionDto[]> {
+  const res = await apiFetch<{ sessions: AiChatSessionDto[] }>('/api/v1/ai/sessions');
+  return res.sessions ?? [];
+}
+
+export async function createAiChatSessionApi(payload: {
+  title?: string;
+  pinned?: boolean;
+  activeRouteHint?: string;
+  messages?: AiChatSessionMessageDto[];
+}): Promise<AiChatSessionDto> {
+  const res = await apiFetch<{ session: AiChatSessionDto }>('/api/v1/ai/sessions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return res.session;
+}
+
+export async function updateAiChatSessionApi(
+  sessionId: string,
+  payload: {
+    title?: string;
+    pinned?: boolean;
+    activeRouteHint?: string;
+    messages?: AiChatSessionMessageDto[];
+  }
+): Promise<AiChatSessionDto> {
+  const res = await apiFetch<{ session: AiChatSessionDto }>(`/api/v1/ai/sessions/${sessionId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return res.session;
+}
+
+export async function deleteAiChatSessionApi(sessionId: string): Promise<{ deleted: boolean; sessionId: string }> {
+  return apiFetch(`/api/v1/ai/sessions/${sessionId}`, {
+    method: 'DELETE',
+  });
+}
+
 // === Phase 5: Multimodal OCR / STT Grading & 180-Day Retention ===
 
 export interface GradingJobItemDto {

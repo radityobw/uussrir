@@ -1,15 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
+  ChevronDown,
   FileAudio,
   FileText,
-  Image,
   Maximize2,
+  MessageSquare,
   Minimize2,
-  Paperclip,
+  Pencil,
+  Pin,
+  Plus,
   RotateCcw,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Video,
   X,
 } from 'lucide-react';
@@ -17,11 +23,18 @@ import {
   chatAiCopilotApi,
   completeUploadApi,
   confirmAiWorkflowApi,
+  createAiChatSessionApi,
+  deleteAiChatSessionApi,
   initUploadApi,
+  listAiChatSessionsApi,
   undoAiMutationApi,
+  updateAiChatSessionApi,
   uploadFileToPresignedUrl,
   type AiChatAttachmentInput,
+  type AiChatSessionDto,
+  type AiChatSessionMessageDto,
 } from '../lib/api';
+import { TabTransition } from './MotionMicro';
 import {
   CallChip,
   PromptBar,
@@ -214,6 +227,14 @@ function getFriendlyActionTitle(toolName: string): string {
       return 'Pindahkan paket kuis ke Tempat Sampah';
     case 'delete_grade':
       return 'Hapus entri nilai';
+    case 'list_ai_sessions':
+      return 'Lihat daftar sesi obrolan';
+    case 'create_ai_session':
+      return 'Buat sesi obrolan baru';
+    case 'rename_ai_session':
+      return 'Ubah nama sesi obrolan';
+    case 'delete_ai_session':
+      return 'Hapus sesi obrolan';
     case 'bulk_delete':
       return 'Pindahkan beberapa item ke Tempat Sampah';
     default:
@@ -303,7 +324,137 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
       { label: 'Cek antrean koreksi foto & suara', prompt: 'Lihat antrean koreksi foto dan suara siswa' },
     ],
   },
+  {
+    group: 'Sesi Obrolan Asisten',
+    items: [
+      { label: 'Buat sesi obrolan baru', prompt: 'Buat sesi obrolan baru Persiapan PTS Kelas 8' },
+      { label: 'Lihat daftar sesi obrolan', prompt: 'Lihat daftar sesi obrolan' },
+      { label: 'Ubah nama sesi obrolan', prompt: 'Ubah nama sesi obrolan jadi Catatan Mengajar Semester Genap' },
+    ],
+  },
 ];
+
+const CHATROOMS_STORAGE_KEY = 'uussrir_ai_chatrooms_v1';
+
+interface ChatRoomSession {
+  id: string;
+  title: string;
+  pinned: boolean;
+  updatedAt: string;
+  messages: ChatMessage[];
+}
+
+const DEFAULT_WELCOME_MESSAGE: ChatMessage = {
+  id: 'welcome-1',
+  role: 'assistant',
+  tierBadge: 'Siap Membantu',
+  text: 'Halo Ibu Uus. Saya siap membantu mengelola semua menu di sini: Kalender Akademik, RPM & LKM, Kurikulum, Bahan Ajar, Folder, Kelas, Siswa, Pengumuman, Formulir, Kuis, Daftar Nilai, maupun Sesi Obrolan. Perubahan ringan bisa dibatalkan dengan 1 klik, dan tindakan penting selalu meminta izin Ibu terlebih dahulu.',
+};
+
+function createLocalRoom(title = 'Obrolan Utama', id?: string): ChatRoomSession {
+  return {
+    id: id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title,
+    pinned: false,
+    updatedAt: new Date().toISOString(),
+    messages: [DEFAULT_WELCOME_MESSAGE],
+  };
+}
+
+function fromApiSession(dto: AiChatSessionDto, existingLocal?: ChatRoomSession): ChatRoomSession {
+  const mappedMessages: ChatMessage[] =
+    dto.messages.length > 0
+      ? dto.messages.map((m) => {
+          const localMatch = existingLocal?.messages.find((lm) => lm.id === m.id);
+          return {
+            id: m.id,
+            role: m.role === 'teacher' ? 'user' : 'assistant',
+            text: m.text,
+            tierBadge:
+              m.statusBadge === 'butuh_izin'
+                ? 'Menunggu Izin Ibu'
+                : m.statusBadge === 'dibatalkan'
+                  ? 'Dibatalkan'
+                  : m.statusBadge === 'perlu_cek'
+                    ? 'Dilindungi Keamanan'
+                    : m.role === 'assistant'
+                      ? localMatch?.tierBadge ?? 'Info Asisten'
+                      : undefined,
+            attachments: localMatch?.attachments,
+            citations:
+              m.meta?.actionRoute
+                ? [{ label: getRouteLinkLabel(m.meta.actionRoute as RoutePath), route: m.meta.actionRoute as RoutePath }]
+                : localMatch?.citations,
+            thoughtTrace: localMatch?.thoughtTrace,
+            callChip: localMatch?.callChip,
+            rating: localMatch?.rating,
+          };
+        })
+      : [DEFAULT_WELCOME_MESSAGE];
+  return {
+    id: dto.id,
+    title: dto.title,
+    pinned: dto.pinned,
+    updatedAt: dto.updatedAt,
+    messages: mappedMessages,
+  };
+}
+
+function toApiMessages(messages: ChatMessage[]): AiChatSessionMessageDto[] {
+  return messages.slice(-80).map((m) => ({
+    id: m.id,
+    role: m.role === 'user' ? 'teacher' : 'assistant',
+    text: m.text,
+    time: '',
+    statusBadge:
+      m.tierBadge === 'Menunggu Izin Ibu'
+        ? 'butuh_izin'
+        : m.tierBadge === 'Dibatalkan'
+          ? 'dibatalkan'
+          : m.tierBadge === 'Dilindungi Keamanan'
+            ? 'perlu_cek'
+            : m.role === 'assistant'
+              ? 'selesai'
+              : undefined,
+    attachments: m.attachments?.map((a) => ({
+      filename: a.filename,
+      mimeType: a.mimeType,
+      kind: a.kind,
+      sizeBytes: a.sizeBytes,
+    })),
+    meta: m.citations?.[0]?.route ? { actionRoute: m.citations[0].route } : undefined,
+  }));
+}
+
+function loadStoredChatrooms(): { rooms: ChatRoomSession[]; activeRoomId: string } {
+  const fallback = createLocalRoom('Obrolan Utama', 'local-default');
+  if (typeof window === 'undefined') {
+    return { rooms: [fallback], activeRoomId: fallback.id };
+  }
+  try {
+    const raw = window.localStorage.getItem(CHATROOMS_STORAGE_KEY);
+    if (!raw) return { rooms: [fallback], activeRoomId: fallback.id };
+    const parsed = JSON.parse(raw) as { rooms?: ChatRoomSession[]; activeRoomId?: string };
+    const validRooms = Array.isArray(parsed.rooms)
+      ? parsed.rooms.filter((r) => r && typeof r.id === 'string' && Array.isArray(r.messages))
+      : [];
+    if (validRooms.length === 0) return { rooms: [fallback], activeRoomId: fallback.id };
+    const active = validRooms.some((r) => r.id === parsed.activeRoomId)
+      ? String(parsed.activeRoomId)
+      : validRooms[0].id;
+    return { rooms: validRooms, activeRoomId: active };
+  } catch (err) {
+    void err;
+    return { rooms: [fallback], activeRoomId: fallback.id };
+  }
+}
+
+function sortLocalRooms(rooms: ChatRoomSession[]): ChatRoomSession[] {
+  return [...rooms].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
 
 function getFriendlyTierBadge(tier: number): string {
   switch (tier) {
@@ -554,14 +705,14 @@ export function AiCopilotDock({
     startedAt: number;
   } | null>(null);
   const [showAllCommands, setShowAllCommands] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome-1',
-      role: 'assistant',
-      tierBadge: 'Siap Membantu',
-      text: 'Halo Ibu Uus. Saya siap membantu mengelola semua menu di sini: Kalender Akademik, RPM & LKM, Kurikulum, Bahan Ajar, Folder, Kelas, Siswa, Pengumuman, Formulir, Kuis, dan Daftar Nilai. Perubahan ringan bisa dibatalkan dengan 1 klik, dan tindakan penting selalu meminta izin Ibu terlebih dahulu.',
-    },
-  ]);
+  const [initialStore] = useState(() => loadStoredChatrooms());
+  const [rooms, setRooms] = useState<ChatRoomSession[]>(initialStore.rooms);
+  const [activeRoomId, setActiveRoomId] = useState<string>(initialStore.activeRoomId);
+  const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false);
+  const [sessionSearch, setSessionSearch] = useState('');
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
+  const [editingRoomTitle, setEditingRoomTitle] = useState('');
+  const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
   const [pendingWorkflow, setPendingWorkflow] = useState<{
     id: string;
     toolName: string;
@@ -569,6 +720,188 @@ export function AiCopilotDock({
     localOnly?: boolean;
   } | null>(null);
   const [undoItem, setUndoItem] = useState<{ id: string; summary: string; localOnly?: boolean } | null>(null);
+
+  const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? rooms[0];
+  const messages = activeRoom.messages;
+  const syncTimerRef = useRef<number | null>(null);
+  const serverSyncedRef = useRef(false);
+
+  const persistRoomsLocal = useCallback((nextRooms: ChatRoomSession[], nextActiveId: string) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const compactRooms = nextRooms.slice(0, 30).map((r) => ({
+        ...r,
+        messages: r.messages.slice(-80).map((m) => ({
+          ...m,
+          attachments: m.attachments?.map((a) => ({ ...a, file: undefined })),
+        })),
+      }));
+      window.localStorage.setItem(
+        CHATROOMS_STORAGE_KEY,
+        JSON.stringify({ rooms: compactRooms, activeRoomId: nextActiveId })
+      );
+    } catch (err) {
+      void err;
+    }
+  }, []);
+
+  const syncRoomsFromServer = useCallback(async () => {
+    try {
+      const serverRooms = await listAiChatSessionsApi();
+      if (serverRooms.length === 0) return;
+      setRooms((prev) => {
+        const mergedFromServer = serverRooms.map((srv) => {
+          const existing = prev.find((l) => l.id === srv.id);
+          return fromApiSession(srv, existing);
+        });
+        const unsyncedLocal = prev.filter(
+          (l) => !l.id.startsWith('chat-') && l.messages.length > 1 && !mergedFromServer.some((m) => m.id === l.id)
+        );
+        const sorted = sortLocalRooms([...mergedFromServer, ...unsyncedLocal]);
+        const nextActive = sorted.some((s) => s.id === activeRoomId) ? activeRoomId : sorted[0].id;
+        persistRoomsLocal(sorted, nextActive);
+        setActiveRoomId(nextActive);
+        return sorted;
+      });
+    } catch (err) {
+      void err;
+    }
+  }, [activeRoomId, persistRoomsLocal]);
+
+  useEffect(() => {
+    if (!open || serverSyncedRef.current) return;
+    serverSyncedRef.current = true;
+    void syncRoomsFromServer();
+  }, [open, syncRoomsFromServer]);
+
+  useEffect(() => {
+    persistRoomsLocal(rooms, activeRoomId);
+  }, [rooms, activeRoomId, persistRoomsLocal]);
+
+  const scheduleSessionSync = useCallback(
+    (roomId: string, nextMessages: ChatMessage[], title: string) => {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = window.setTimeout(() => {
+        if (!roomId.startsWith('chat-')) return;
+        void updateAiChatSessionApi(roomId, {
+          title,
+          messages: toApiMessages(nextMessages),
+        }).catch((err) => {
+          void err;
+        });
+      }, 450);
+    },
+    []
+  );
+
+  const setMessages = useCallback(
+    (updater: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) => {
+      const nowIso = new Date().toISOString();
+      setRooms((prev) => {
+        const next = prev.map((room) => {
+          if (room.id !== activeRoom.id) return room;
+          const nextMessages = typeof updater === 'function' ? updater(room.messages) : updater;
+          scheduleSessionSync(room.id, nextMessages, room.title);
+          return {
+            ...room,
+            updatedAt: nowIso,
+            messages: nextMessages,
+          };
+        });
+        return sortLocalRooms(next);
+      });
+    },
+    [activeRoom.id, scheduleSessionSync]
+  );
+
+  const handleCreateNewRoom = async () => {
+    const nextNumber = rooms.length + 1;
+    const defaultTitle = `Obrolan Baru ${nextNumber}`;
+    let created = createLocalRoom(defaultTitle);
+    try {
+      const srv = await createAiChatSessionApi({
+        title: defaultTitle,
+        activeRouteHint: activeRoute,
+        messages: toApiMessages(created.messages),
+      });
+      created = fromApiSession(srv, created);
+    } catch (err) {
+      void err;
+    }
+    setRooms((prev) => sortLocalRooms([created, ...prev]));
+    setActiveRoomId(created.id);
+    setPendingWorkflow(null);
+    setUndoItem(null);
+    setSessionDrawerOpen(false);
+  };
+
+  const handleSwitchRoom = (roomId: string) => {
+    setActiveRoomId(roomId);
+    setPendingWorkflow(null);
+    setUndoItem(null);
+    setEditingRoomId(null);
+    setConfirmDeleteRoomId(null);
+    setSessionDrawerOpen(false);
+  };
+
+  const handleSaveRenameRoom = async (roomId: string) => {
+    const clean = editingRoomTitle.trim().slice(0, 120);
+    setEditingRoomId(null);
+    if (clean.length < 2) return;
+    setRooms((prev) =>
+      prev.map((r) => (r.id === roomId ? { ...r, title: clean, updatedAt: new Date().toISOString() } : r))
+    );
+    if (roomId.startsWith('chat-')) {
+      try {
+        await updateAiChatSessionApi(roomId, { title: clean });
+      } catch (err) {
+        void err;
+      }
+    }
+  };
+
+  const handleTogglePinRoom = async (room: ChatRoomSession) => {
+    const nextPinned = !room.pinned;
+    setRooms((prev) =>
+      sortLocalRooms(
+        prev.map((r) =>
+          r.id === room.id ? { ...r, pinned: nextPinned, updatedAt: new Date().toISOString() } : r
+        )
+      )
+    );
+    if (room.id.startsWith('chat-')) {
+      try {
+        await updateAiChatSessionApi(room.id, { pinned: nextPinned });
+      } catch (err) {
+        void err;
+      }
+    }
+  };
+
+  const handleDeleteRoom = async (roomId: string) => {
+    setConfirmDeleteRoomId(null);
+    if (roomId.startsWith('chat-')) {
+      try {
+        await deleteAiChatSessionApi(roomId);
+      } catch (err) {
+        void err;
+      }
+    }
+    setRooms((prev) => {
+      const remaining = prev.filter((r) => r.id !== roomId);
+      if (remaining.length === 0) {
+        const fresh = createLocalRoom('Obrolan Utama');
+        setActiveRoomId(fresh.id);
+        return [fresh];
+      }
+      if (activeRoomId === roomId) {
+        setActiveRoomId(remaining[0].id);
+      }
+      return remaining;
+    });
+    setPendingWorkflow(null);
+    setUndoItem(null);
+  };
 
   const listEndRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -598,6 +931,9 @@ export function AiCopilotDock({
 
   useEffect(() => {
     return () => {
+      if (syncTimerRef.current) {
+        window.clearTimeout(syncTimerRef.current);
+      }
       for (const url of objectUrlsRef.current) {
         URL.revokeObjectURL(url);
       }
@@ -857,6 +1193,9 @@ export function AiCopilotDock({
           })
         );
       }
+      if (res.mutatedModule === 'ai_sessions') {
+        void syncRoomsFromServer();
+      }
     } catch (err) {
       if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
         return;
@@ -1007,6 +1346,9 @@ export function AiCopilotDock({
           detail: { module: confirmRes?.mutatedModule, route: confirmRes?.actionRoute },
         })
       );
+      if (confirmRes?.mutatedModule === 'ai_sessions') {
+        void syncRoomsFromServer();
+      }
     }
     setPendingWorkflow(null);
   };
@@ -1017,6 +1359,7 @@ export function AiCopilotDock({
       try {
         await undoAiMutationApi(undoItem.id);
         window.dispatchEvent(new CustomEvent('uussrir:workspace-mutated', { detail: { module: 'undo' } }));
+        void syncRoomsFromServer();
       } catch (err) {
         setMessages((prev) => [
           ...prev,
@@ -1115,6 +1458,184 @@ export function AiCopilotDock({
         </div>
       </div>
 
+      {/* Chatroom Switcher & Session CRUD Bar */}
+      <div className="border-b border-[#E2D9C8] bg-white px-4 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setSessionDrawerOpen((v) => !v)}
+            aria-expanded={sessionDrawerOpen}
+            aria-label="Pilih atau kelola sesi obrolan"
+            className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] px-2.5 py-1.5 text-left text-xs font-semibold text-[#0D3B66] transition-colors hover:border-[#0D3B66]/40"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#C79A3A]" />
+              <span className="truncate">{activeRoom.title}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-[10px] font-bold text-[#6E7A8A]">
+              <span>({rooms.length})</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${sessionDrawerOpen ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCreateNewRoom()}
+            aria-label="Buat sesi obrolan baru"
+            title="Buat sesi obrolan baru"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#0D3B66] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#0D3B66]/90"
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span>Baru</span>
+          </button>
+        </div>
+
+        {sessionDrawerOpen && (
+          <div className="mt-2 space-y-2 rounded-xl border border-[#C4B7A0] bg-[#FAF8F5] p-2.5 text-xs">
+            <div className="flex items-center gap-1.5 rounded-lg border border-[#E2D9C8] bg-white px-2.5 py-1.5">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#6E7A8A]" />
+              <input
+                type="search"
+                value={sessionSearch}
+                onChange={(e) => setSessionSearch(e.target.value)}
+                placeholder="Cari judul sesi obrolan..."
+                aria-label="Cari sesi obrolan"
+                className="w-full min-w-0 bg-transparent text-xs text-[#1E293B] focus:outline-none"
+              />
+            </div>
+
+            <div className="max-h-52 space-y-1 overflow-y-auto pr-0.5">
+              {rooms
+                .filter((r) => !sessionSearch.trim() || r.title.toLowerCase().includes(sessionSearch.trim().toLowerCase()))
+                .map((room) => {
+                  const isActive = room.id === activeRoom.id;
+                  const isEditing = editingRoomId === room.id;
+                  const isConfirmDelete = confirmDeleteRoomId === room.id;
+                  return (
+                    <div
+                      key={room.id}
+                      className={`rounded-lg border px-2.5 py-2 transition-colors ${
+                        isActive ? 'border-[#0D3B66] bg-[#EBF3FA]' : 'border-[#E2D9C8] bg-white hover:border-[#C4B7A0]'
+                      }`}
+                    >
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={editingRoomTitle}
+                            onChange={(e) => setEditingRoomTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSaveRenameRoom(room.id);
+                              } else if (e.key === 'Escape') {
+                                setEditingRoomId(null);
+                              }
+                            }}
+                            aria-label="Nama baru sesi obrolan"
+                            className="min-w-0 flex-1 rounded border border-[#0D3B66]/40 bg-white px-2 py-1 text-xs text-[#0D3B66] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveRenameRoom(room.id)}
+                            aria-label="Simpan nama sesi"
+                            className="cursor-pointer rounded bg-[#5F8F72] p-1 text-white"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingRoomId(null)}
+                            aria-label="Batal ubah nama sesi"
+                            className="cursor-pointer rounded border border-[#E2D9C8] bg-white p-1 text-[#4B586B]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : isConfirmDelete ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[11px] font-semibold text-[#A61D2F]">
+                            Hapus sesi "{room.title}"?
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteRoom(room.id)}
+                              className="cursor-pointer rounded bg-[#D65A71] px-2 py-0.5 text-[11px] font-semibold text-white"
+                            >
+                              Ya, Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteRoomId(null)}
+                              className="cursor-pointer rounded border border-[#E2D9C8] bg-white px-2 py-0.5 text-[11px] font-medium text-[#4B586B]"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSwitchRoom(room.id)}
+                            className="min-w-0 flex-1 cursor-pointer text-left"
+                          >
+                            <div className="flex items-center gap-1">
+                              {room.pinned && <Pin className="h-3 w-3 shrink-0 text-[#C79A3A]" />}
+                              <span className="truncate font-semibold text-[#0D3B66]">{room.title}</span>
+                            </div>
+                            <div className="text-[10px] text-[#6E7A8A]">
+                              {room.messages.length} pesan
+                            </div>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleTogglePinRoom(room)}
+                              aria-label={room.pinned ? `Lepas sematan ${room.title}` : `Sematkan ${room.title}`}
+                              title={room.pinned ? 'Lepas sematan' : 'Sematkan ke atas'}
+                              className={`cursor-pointer rounded p-1 ${
+                                room.pinned ? 'text-[#C79A3A] hover:bg-[#FEF6E2]' : 'text-[#6E7A8A] hover:bg-[#FAF8F5]'
+                              }`}
+                            >
+                              <Pin className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRoomId(room.id);
+                                setEditingRoomTitle(room.title);
+                                setConfirmDeleteRoomId(null);
+                              }}
+                              aria-label={`Ubah nama ${room.title}`}
+                              title="Ubah nama sesi"
+                              className="cursor-pointer rounded p-1 text-[#4B586B] hover:bg-[#FAF8F5] hover:text-[#0D3B66]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteRoomId(room.id);
+                                setEditingRoomId(null);
+                              }}
+                              aria-label={`Hapus sesi ${room.title}`}
+                              title="Hapus sesi"
+                              className="cursor-pointer rounded p-1 text-[#A61D2F] hover:bg-[#FDECEE]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Scrollable Chat History & Safety Cards */}
       <div className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-4">
         <div className="flex items-center justify-between gap-2">
@@ -1166,6 +1687,7 @@ export function AiCopilotDock({
           ))}
         </div>
 
+        <TabTransition activeKey={activeRoom.id}>
         <div className="space-y-3 pt-1">
           {messages.map((msg) => (
             <div
@@ -1275,6 +1797,7 @@ export function AiCopilotDock({
             </div>
           )}
         </div>
+        </TabTransition>
 
         {undoItem && (
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#5F8F72] bg-[#EFF7F1] p-3.5 text-xs text-[#2F5B40]">
@@ -1467,64 +1990,25 @@ export function AiCopilotDock({
             />
           </>
         }
-        toolbar={
+        voiceSlot={
+          <VoicePill
+            recording={false}
+            elapsedSec={0}
+            onStart={() => void handleToggleRecording()}
+            onStop={() => void handleToggleRecording()}
+            onCancel={handleCancelRecording}
+          />
+        }
+        recordingSlot={
           recordingAudio ? (
-            <div className="mt-2 border-t border-[#F2EDE4] pt-2">
-              <VoicePill
-                recording
-                elapsedSec={recordSeconds}
-                onStart={() => void handleToggleRecording()}
-                onStop={() => void handleToggleRecording()}
-                onCancel={handleCancelRecording}
-              />
-            </div>
-          ) : (
-            <div className="mt-2 grid grid-cols-5 gap-1 border-t border-[#F2EDE4] pt-2">
-              <button
-                type="button"
-                onClick={() => imageInputRef.current?.click()}
-                title="Lampirkan foto atau gambar"
-                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-              >
-                <Image className="h-3 w-3 shrink-0 text-[#C79A3A]" />
-                <span>Foto</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => videoInputRef.current?.click()}
-                title="Lampirkan video"
-                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-              >
-                <Video className="h-3 w-3 shrink-0 text-[#D65A71]" />
-                <span>Video</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => audioInputRef.current?.click()}
-                title="Lampirkan rekaman suara"
-                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-              >
-                <FileAudio className="h-3 w-3 shrink-0 text-[#5F8F72]" />
-                <span>Suara</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => docInputRef.current?.click()}
-                title="Lampirkan file PDF atau Word"
-                className="flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#FAF8F5] px-1 py-1.5 text-[11px] font-medium text-[#0D3B66] hover:bg-[#F2EDE4]"
-              >
-                <Paperclip className="h-3 w-3 shrink-0 text-[#0D3B66]" />
-                <span>File</span>
-              </button>
-              <VoicePill
-                recording={false}
-                elapsedSec={0}
-                onStart={() => void handleToggleRecording()}
-                onStop={() => void handleToggleRecording()}
-                onCancel={handleCancelRecording}
-              />
-            </div>
-          )
+            <VoicePill
+              recording
+              elapsedSec={recordSeconds}
+              onStart={() => void handleToggleRecording()}
+              onStop={() => void handleToggleRecording()}
+              onCancel={handleCancelRecording}
+            />
+          ) : undefined
         }
       />
     </aside>

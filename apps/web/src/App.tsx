@@ -1,5 +1,14 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { BorderGlow, FadeContent, RotatingText } from './components/MotionMicro';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type LazyExoticComponent,
+} from 'react';
+import { BorderGlow, FadeContent, RotatingText, TabTransition } from './components/MotionMicro';
 import { WarmTooltip } from './components/WorkspaceMicro';
 import {
   Bell,
@@ -25,49 +34,78 @@ import {
   Users,
   X,
 } from 'lucide-react';
-const AccountSettingsView = lazy(() =>
+function lazyWithRetry<T extends ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+): LazyExoticComponent<T> {
+  return lazy(async () => {
+    try {
+      return await loader();
+    } catch (err) {
+      const msg = String((err as Error)?.message || '');
+      const isChunkErr =
+        /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|MIME type|error loading dynamically imported module/i.test(
+          msg
+        );
+      if (isChunkErr && typeof window !== 'undefined') {
+        try {
+          const reloadKey = 'uussrir_chunk_reload_at';
+          const lastAt = Number(window.sessionStorage.getItem(reloadKey) || '0');
+          if (!Number.isFinite(lastAt) || Date.now() - lastAt > 15000) {
+            window.sessionStorage.setItem(reloadKey, String(Date.now()));
+            window.location.reload();
+          }
+        } catch (storageErr) {
+          void storageErr;
+        }
+      }
+      throw err;
+    }
+  });
+}
+
+const AccountSettingsView = lazyWithRetry(() =>
   import('./components/AccountSettingsView').then((m) => ({ default: m.AccountSettingsView }))
 );
-const AiCopilotDock = lazy(() =>
+const AiCopilotDock = lazyWithRetry(() =>
   import('./components/AiCopilotDock').then((m) => ({ default: m.AiCopilotDock }))
 );
-const AssessmentLiveView = lazy(() =>
+const AssessmentLiveView = lazyWithRetry(() =>
   import('./components/AssessmentLiveView').then((m) => ({ default: m.AssessmentLiveView }))
 );
-const ExamRunnerView = lazy(() =>
+const ExamRunnerView = lazyWithRetry(() =>
   import('./components/ExamRunnerView').then((m) => ({ default: m.ExamRunnerView }))
 );
-const FormsBuilderView = lazy(() =>
+const FormsBuilderView = lazyWithRetry(() =>
   import('./components/FormsBuilderView').then((m) => ({ default: m.FormsBuilderView }))
 );
-const GradebookView = lazy(() =>
+const GradebookView = lazyWithRetry(() =>
   import('./components/GradebookView').then((m) => ({ default: m.GradebookView }))
 );
-const MaterialsVault = lazy(() =>
+const MaterialsVault = lazyWithRetry(() =>
   import('./components/MaterialsVault').then((m) => ({ default: m.MaterialsVault }))
 );
-const PublicFormRunner = lazy(() =>
+const PublicFormRunner = lazyWithRetry(() =>
   import('./components/PublicFormRunner').then((m) => ({ default: m.PublicFormRunner }))
 );
-const RpmBuilderView = lazy(() =>
+const RpmBuilderView = lazyWithRetry(() =>
   import('./components/RpmBuilderView').then((m) => ({ default: m.RpmBuilderView }))
 );
-const SmartTrashView = lazy(() =>
+const SmartTrashView = lazyWithRetry(() =>
   import('./components/SmartTrashView').then((m) => ({ default: m.SmartTrashView }))
 );
-const StudentActivateView = lazy(() =>
+const StudentActivateView = lazyWithRetry(() =>
   import('./components/StudentActivateView').then((m) => ({ default: m.StudentActivateView }))
 );
-const StudentMaterialsView = lazy(() =>
+const StudentMaterialsView = lazyWithRetry(() =>
   import('./components/StudentMaterialsView').then((m) => ({ default: m.StudentMaterialsView }))
 );
-const StudentsClassesView = lazy(() =>
+const StudentsClassesView = lazyWithRetry(() =>
   import('./components/StudentsClassesView').then((m) => ({ default: m.StudentsClassesView }))
 );
-const TeacherDashboardView = lazy(() =>
+const TeacherDashboardView = lazyWithRetry(() =>
   import('./components/TeacherDashboardView').then((m) => ({ default: m.TeacherDashboardView }))
 );
-const WordWorkspaceView = lazy(() =>
+const WordWorkspaceView = lazyWithRetry(() =>
   import('./components/WordWorkspaceView').then((m) => ({ default: m.WordWorkspaceView }))
 );
 
@@ -152,7 +190,7 @@ function getPortfolioUrl(): string {
 interface NavItem {
   id: string;
   label: string;
-  group: 'Utama' | 'Mengajar' | 'Kelas & Nilai' | 'Lainnya';
+  group: 'Utama' | 'Mengajar' | 'Kelas & Nilai' | 'Tools' | 'Lainnya';
   route: RoutePath | null;
   icon: typeof LayoutDashboard;
 }
@@ -161,16 +199,16 @@ const TEACHER_NAV: NavItem[] = [
   { id: 'home', label: 'Beranda', group: 'Utama', route: '/teacher/dashboard', icon: LayoutDashboard },
   { id: 'materials', label: 'Bahan Ajar', group: 'Mengajar', route: '/teacher/materials', icon: FolderOpen },
   { id: 'rpm', label: 'Rencana Ajar (RPM)', group: 'Mengajar', route: '/teacher/rpm', icon: BookOpen },
-  { id: 'word', label: 'Dokumen Word', group: 'Mengajar', route: '/teacher/word', icon: FileText },
   { id: 'assessments', label: 'Kuis & Ujian Live', group: 'Mengajar', route: '/teacher/assessments', icon: ClipboardCheck },
   { id: 'students', label: 'Siswa & Kelas', group: 'Kelas & Nilai', route: '/teacher/students', icon: Users },
   { id: 'forms', label: 'Formulir Siswa', group: 'Kelas & Nilai', route: '/teacher/forms', icon: ClipboardList },
   { id: 'grades', label: 'Daftar Nilai', group: 'Kelas & Nilai', route: '/teacher/grades', icon: GraduationCap },
+  { id: 'word', label: 'Dokumen Word', group: 'Tools', route: '/teacher/word', icon: FileText },
   { id: 'trash', label: 'Tempat Sampah', group: 'Lainnya', route: '/teacher/trash', icon: Trash2 },
   { id: 'settings', label: 'Pengaturan Akun', group: 'Lainnya', route: '/teacher/settings', icon: Settings },
 ];
 
-const NAV_GROUPS: Array<NavItem['group']> = ['Utama', 'Mengajar', 'Kelas & Nilai', 'Lainnya'];
+const NAV_GROUPS: Array<NavItem['group']> = ['Utama', 'Mengajar', 'Kelas & Nilai', 'Tools', 'Lainnya'];
 
 const MOBILE_BOTTOM_ROUTES = new Set<RoutePath>([
   '/teacher/dashboard',
@@ -655,8 +693,14 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const verifyInitialSession = async () => {
+      let timeoutId = 0;
       try {
-        const res = await getAuthMeApi();
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            reject(new Error('SESSION_CHECK_TIMEOUT'));
+          }, 8000);
+        });
+        const res = await Promise.race([getAuthMeApi(), timeoutPromise]);
         if (!active) return;
         setAuthUser(res.user);
         if (res.user.role === 'student') {
@@ -666,10 +710,12 @@ export default function App() {
             isPreview: false,
           });
         }
-      } catch {
+      } catch (err) {
+        void err;
         if (!active || loginSucceededRef.current) return;
         setAuthUser(null);
       } finally {
+        if (timeoutId) window.clearTimeout(timeoutId);
         if (active) setAuthLoading(false);
       }
     };
@@ -734,6 +780,11 @@ export default function App() {
     }
     wipeOfflineDraftsOnLogout();
     clearNativeSecureSession();
+    try {
+      window.localStorage.removeItem('uussrir_ai_chatrooms_v1');
+    } catch (err) {
+      void err;
+    }
     setAuthUser(null);
     setPostLoginRoute(null);
     setStudentIdentity(null);
@@ -1193,37 +1244,39 @@ export default function App() {
             )}
 
             <Suspense fallback={<RouteLoadingFallback />}>
-              <div key={`ws-rev-${workspaceRevision}`} className="contents">
-                {route === '/teacher/materials' ? (
-                  <MaterialsVault onOpenWordStudio={() => navigate('/teacher/word')} />
-                ) : route === '/teacher/forms' ? (
-                  <FormsBuilderView
-                    onOpenBulkImport={() => {
-                      setOpenBulkImportNext(true);
-                      navigate('/teacher/students');
-                    }}
-                  />
-                ) : route === '/teacher/assessments' ? (
-                  <AssessmentLiveView />
-                ) : route === '/teacher/rpm' ? (
-                  <RpmBuilderView onOpenWordStudio={() => navigate('/teacher/word')} />
-                ) : route === '/teacher/word' ? (
-                  <WordWorkspaceView />
-                ) : route === '/teacher/students' ? (
-                  <StudentsClassesView
-                    openBulkInitially={openBulkImportNext}
-                    onBulkConsumed={() => setOpenBulkImportNext(false)}
-                  />
-                ) : route === '/teacher/grades' ? (
-                  <GradebookView />
-                ) : route === '/teacher/trash' ? (
-                  <SmartTrashView />
-                ) : route === '/teacher/settings' ? (
-                  <AccountSettingsView />
-                ) : (
-                  <TeacherDashboardView onNavigate={navigate} />
-                )}
-              </div>
+              <TabTransition activeKey={route}>
+                <div key={`ws-rev-${workspaceRevision}`} className="contents">
+                  {route === '/teacher/materials' ? (
+                    <MaterialsVault onOpenWordStudio={() => navigate('/teacher/word')} />
+                  ) : route === '/teacher/forms' ? (
+                    <FormsBuilderView
+                      onOpenBulkImport={() => {
+                        setOpenBulkImportNext(true);
+                        navigate('/teacher/students');
+                      }}
+                    />
+                  ) : route === '/teacher/assessments' ? (
+                    <AssessmentLiveView />
+                  ) : route === '/teacher/rpm' ? (
+                    <RpmBuilderView onOpenWordStudio={() => navigate('/teacher/word')} />
+                  ) : route === '/teacher/word' ? (
+                    <WordWorkspaceView />
+                  ) : route === '/teacher/students' ? (
+                    <StudentsClassesView
+                      openBulkInitially={openBulkImportNext}
+                      onBulkConsumed={() => setOpenBulkImportNext(false)}
+                    />
+                  ) : route === '/teacher/grades' ? (
+                    <GradebookView />
+                  ) : route === '/teacher/trash' ? (
+                    <SmartTrashView />
+                  ) : route === '/teacher/settings' ? (
+                    <AccountSettingsView />
+                  ) : (
+                    <TeacherDashboardView onNavigate={navigate} />
+                  )}
+                </div>
+              </TabTransition>
             </Suspense>
             </div>
           </main>
@@ -1469,22 +1522,24 @@ export default function App() {
             </div>
           </div>
 
-          {route === '/student/materials' ? (
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <StudentMaterialsView />
-            </Suspense>
-          ) : (
-            <StudentDashboardOverview
-              identity={studentIdentity}
-              onIdentityLoaded={setStudentIdentity}
-              onGoLogin={() => navigate('/login')}
-              onStartExam={(exam) => {
-                setActiveExam({ ...exam, returnRoute: '/student/dashboard' });
-                window.history.pushState({}, '', `/exam/${exam.attemptId}`);
-                setRoute('/exam/:attemptId');
-              }}
-            />
-          )}
+          <TabTransition activeKey={route}>
+            {route === '/student/materials' ? (
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <StudentMaterialsView />
+              </Suspense>
+            ) : (
+              <StudentDashboardOverview
+                identity={studentIdentity}
+                onIdentityLoaded={setStudentIdentity}
+                onGoLogin={() => navigate('/login')}
+                onStartExam={(exam) => {
+                  setActiveExam({ ...exam, returnRoute: '/student/dashboard' });
+                  window.history.pushState({}, '', `/exam/${exam.attemptId}`);
+                  setRoute('/exam/:attemptId');
+                }}
+              />
+            )}
+          </TabTransition>
         </div>
 
         <nav

@@ -43,7 +43,7 @@ import {
   type StudentItem,
 } from '../lib/api';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
-import { FadeContent } from './MotionMicro';
+import { FadeContent, TabTransition } from './MotionMicro';
 import { PeekRating, ScrubField, SlideCommit } from './WorkspaceMicro';
 import { useEscapeKey } from '../lib/useEscapeKey';
 
@@ -755,6 +755,7 @@ export function GradebookView() {
         </div>
       )}
 
+      <TabTransition activeKey={activeTab}>
       {activeTab === 'grades' && (
         <div className="space-y-4">
           {showAddGradePanel && (
@@ -1400,6 +1401,7 @@ export function GradebookView() {
           </div>
         </div>
       )}
+      </TabTransition>
 
       {editingGrade && (
         <div
