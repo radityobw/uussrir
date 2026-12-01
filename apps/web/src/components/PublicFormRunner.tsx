@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, CheckCircle2, Download, Lock, Star } from 'lucide-react';
-import { FadeContent } from './MotionMicro';
 import {
   ApiProblemError,
   getPublicFormApi,
@@ -198,11 +197,7 @@ export function PublicFormRunner({ token }: { token: string }) {
         <div className="flex items-center gap-3 border-b border-[#E2D9C8] pb-4">
           <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
-            <FadeContent
-              as="h1"
-              text={title}
-              className="block font-display text-xl font-bold break-words text-[#0D3B66]"
-            />
+            <h1 className="font-display text-xl font-bold break-words text-[#0D3B66]">{title}</h1>
             <p className="text-xs text-[#4B586B]">Uus Teaching Workspace | SMP Negeri 4 Kota Serang</p>
           </div>
         </div>
@@ -407,11 +402,10 @@ export function PublicFormRunner({ token }: { token: string }) {
                             type="button"
                             onClick={() => setAnswers((prev) => ({ ...prev, [fld.id]: star }))}
                             aria-label={`${fld.label}: ${star} bintang`}
-                            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                              active
+                            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${active
                                 ? 'border-[#C79A3A] bg-[#FEF6E2] text-[#7A5A12]'
                                 : 'border-[#E2D9C8] bg-[#FAF8F5] text-[#4B586B]'
-                            }`}
+                              }`}
                           >
                             <Star className={`h-3.5 w-3.5 ${active ? 'fill-[#C79A3A] text-[#C79A3A]' : ''}`} />
                             <span>{star}</span>
@@ -429,11 +423,10 @@ export function PublicFormRunner({ token }: { token: string }) {
                             key={val}
                             type="button"
                             onClick={() => setAnswers((prev) => ({ ...prev, [fld.id]: val }))}
-                            className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-xl border text-xs font-bold transition-colors ${
-                              selected
+                            className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-xl border text-xs font-bold transition-colors ${selected
                                 ? 'border-[#0D3B66] bg-[#0D3B66] text-white'
                                 : 'border-[#E2D9C8] bg-[#FAF8F5] text-[#0D3B66] hover:bg-[#F2EDE4]'
-                            }`}
+                              }`}
                           >
                             {val}
                           </button>

@@ -43,7 +43,7 @@ import {
   type StudentItem,
 } from '../lib/api';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
-import { FadeContent, TabTransition } from './MotionMicro';
+import { TabTransition } from './MotionMicro';
 import { PeekRating, ScrubField, SlideCommit } from './WorkspaceMicro';
 import { useEscapeKey } from '../lib/useEscapeKey';
 
@@ -670,11 +670,7 @@ export function GradebookView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <FadeContent
-            as="h1"
-            text="Daftar Nilai & Rekap"
-            className="block font-display text-2xl font-bold text-[#0D3B66]"
-          />
+          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Daftar Nilai &amp; Rekap</h1>
           <p className="mt-1 text-sm text-[#4B586B]">
             Periksa dan sahkan nilai sebelum dibagikan ke Portal Siswa, pantau riwayat perubahan nilai, lalu unduh rekap untuk Excel.
           </p>

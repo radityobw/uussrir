@@ -39,7 +39,7 @@ import {
 import { AcademicCalendarPanel } from './AcademicCalendarPanel';
 import { WorksheetBuilderPanel, buildAutoWorksheetFromRpm } from './WorksheetBuilderPanel';
 import { buildWordHtmlFromStructuredRpm } from './WordProcessorEditor';
-import { FadeContent, TabTransition } from './MotionMicro';
+import { TabTransition } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
@@ -1431,11 +1431,7 @@ export function RpmBuilderView({
       <div className="space-y-1.5 border-b border-[#E2D9C8]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <FadeContent
-              as="h1"
-              text="Perangkat Pembelajaran"
-              className="block font-display text-xl font-bold text-[#0D3B66]"
-            />
+            <h1 className="font-display text-xl font-bold text-[#0D3B66]">Perangkat Pembelajaran</h1>
           </div>
 
           <div className="relative shrink-0">

@@ -17,10 +17,8 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     }
   });
 
-  it('implements full ReactBits motion primitives, CardNav, and ScrollStack in apps/portfolio without breaking phase40 hook order or AI-slop rules', () => {
+  it('implements clean ReactBits motion primitives in apps/portfolio without CardNav/ScrollStack clutter or AI-slop', () => {
     const rbMotion = readRepo('apps/portfolio/src/components/ReactBitsMotion.tsx');
-    const cardNav = readRepo('apps/portfolio/src/components/CardNav.tsx');
-    const scrollStack = readRepo('apps/portfolio/src/components/ScrollStack.tsx');
     const portApp = readRepo('apps/portfolio/src/App.tsx');
     const portCss = readRepo('apps/portfolio/src/index.css');
     const portContent = readRepo('apps/portfolio/src/data/content.ts');
@@ -41,18 +39,14 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
       expect(rbMotion).toContain(symbol);
     }
 
-    expect(cardNav).toContain('export function CardNav');
-    expect(cardNav).toContain('card-nav-panel');
-    expect(cardNav).toContain('data-lenis-prevent');
-    expect(scrollStack).toContain('export function ScrollStack');
-    expect(scrollStack).toContain('scroll-stack-card');
+    expect(fs.existsSync(path.join(ROOT_DIR, 'apps/portfolio/src/components/CardNav.tsx'))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT_DIR, 'apps/portfolio/src/components/ScrollStack.tsx'))).toBe(false);
 
-    expect(portApp).toContain('<CardNav');
-    expect(portApp).toContain('<ScrollStack');
+    expect(portApp).not.toContain('CardNav');
+    expect(portApp).not.toContain('ScrollStack');
     expect(portApp).toContain('<RotatingText');
     expect(portApp).toContain('<ScrollReveal');
     expect(portApp).toContain('<ShinyText');
-    expect(portApp).toContain('<BorderGlow');
     expect(portApp).toContain('<SpotlightCard');
     expect(portApp).toContain('<CountUp');
     expect(portApp).toContain('<FadeContent');
@@ -61,21 +55,20 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     expect(portCss).toContain('.shiny-text');
     expect(portCss).toContain('.rotating-text-item');
     expect(portCss).toContain('.scroll-reveal-word');
-    expect(portCss).toContain('.border-glow-ring');
-    expect(portCss).toContain('.card-nav-panel');
-    expect(portCss).toContain('.scroll-stack-card');
+    expect(portCss).not.toContain('.card-nav-panel');
+    expect(portCss).not.toContain('.scroll-stack-card');
 
     // Guard against AI-slop / phase32 forbidden patterns
     expect(portApp).not.toContain('backdrop-blur-md');
     expect(portApp).not.toContain('CheckCircle2');
     const forbiddenColorRegex = /\b(?:bg|text|from|to|via)-(?:purple|indigo|violet|cyan)-\d{2,3}\b/;
-    for (const src of [rbMotion, cardNav, scrollStack, portApp, portCss, portContent]) {
+    for (const src of [rbMotion, portApp, portCss, portContent]) {
       expect(src).not.toMatch(/[\u2013\u2014]/);
       expect(forbiddenColorRegex.test(src)).toBe(false);
     }
   });
 
-  it('implements calm ReactBits micro-motion in apps/web with ADR-015 isolation and documents GitHub deploy sync rule in AGENTS.md', () => {
+  it('implements calm overall transition in apps/web with ADR-015 isolation and documents GitHub deploy sync rule in AGENTS.md', () => {
     const webMicro = readRepo('apps/web/src/components/MotionMicro.tsx');
     const webApp = readRepo('apps/web/src/App.tsx');
     const webDash = readRepo('apps/web/src/components/TeacherDashboardView.tsx');
@@ -91,17 +84,20 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
       'export function ShinyText',
       'export function SpotlightCard',
       'export function BorderGlow',
+      'export function TabTransition',
     ]) {
       expect(webMicro).toContain(symbol);
     }
 
     expect(webMicro).not.toContain('lenis');
     expect(webMicro).not.toContain("'three'");
-    expect(webApp).toContain('<BorderGlow');
-    expect(webApp).toContain('<RotatingText');
-    expect(webDash).toContain('<ShinyText');
+    expect(webApp).toContain('<TabTransition');
+    expect(webApp).not.toContain('<BorderGlow');
+    expect(webApp).not.toContain('<RotatingText');
+    expect(webDash).not.toContain('<ShinyText');
+    expect(webDash).toContain('<CountUpMetric');
     expect(webDash).toContain('<SpotlightCard');
-    expect(webCss).toContain('.border-glow-ring');
+    expect(webCss).toContain('.tab-pane-enter');
     expect(examSrc).not.toContain('RotatingText');
     expect(examSrc).not.toContain('BorderGlow');
 

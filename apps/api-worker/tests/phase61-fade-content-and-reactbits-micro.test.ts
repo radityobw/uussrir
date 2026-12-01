@@ -29,9 +29,16 @@ describe('Phase 61 Gate: FadeContent Headers, Spacing Fix & ReactBits Chatbot/Wo
     expect(webCss).toContain('.fade-content');
     expect(webCss).toContain('.fade-content.is-visible');
 
+    const portAppSrc = readRepo('apps/portfolio/src/App.tsx');
+    expect(portAppSrc).toContain('<FadeContent');
+    expect(portAppSrc).not.toContain('<SplitText');
+
+    const webAppSrc = readRepo('apps/web/src/App.tsx');
+    expect(webAppSrc).toContain('<TabTransition activeKey={route}>');
+    expect(webAppSrc).not.toContain('<FadeContent');
+    expect(webAppSrc).not.toContain('<SplitText');
+
     const headerFiles = [
-      'apps/portfolio/src/App.tsx',
-      'apps/web/src/App.tsx',
       'apps/web/src/components/TeacherDashboardView.tsx',
       'apps/web/src/components/MaterialsVault.tsx',
       'apps/web/src/components/RpmBuilderView.tsx',
@@ -48,7 +55,7 @@ describe('Phase 61 Gate: FadeContent Headers, Spacing Fix & ReactBits Chatbot/Wo
     ];
     for (const rel of headerFiles) {
       const src = readRepo(rel);
-      expect(src).toContain('<FadeContent');
+      expect(src).not.toContain('<FadeContent');
       expect(src).not.toContain('<SplitText');
     }
 

@@ -47,7 +47,6 @@ import {
   type RagCitationItem,
 } from '../lib/api';
 import { useEscapeKey } from '../lib/useEscapeKey';
-import { FadeContent } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 
 const VISIBILITY_META: Record<MaterialVisibility, { label: string; badgeClass: string }> = {
@@ -743,11 +742,7 @@ export function MaterialsVault({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <FadeContent
-            as="h1"
-            text="Bahan Ajar & Modul"
-            className="block font-display text-2xl font-bold text-[#0D3B66]"
-          />
+          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Bahan Ajar &amp; Modul</h1>
           <p className="mt-1 text-sm text-[#4B586B]">
             Simpan file PDF, Word, gambar, atau catatan pelajaran dalam folder agar mudah dicari dan dibagikan ke siswa.
           </p>

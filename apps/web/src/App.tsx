@@ -8,7 +8,7 @@ import {
   type ComponentType,
   type LazyExoticComponent,
 } from 'react';
-import { BorderGlow, FadeContent, RotatingText, TabTransition } from './components/MotionMicro';
+import { TabTransition } from './components/MotionMicro';
 import { WarmTooltip } from './components/WorkspaceMicro';
 import {
   Bell,
@@ -411,11 +411,9 @@ function StudentDashboardOverview({
     <div className="space-y-4">
       <div className="rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <FadeContent
-            as="h2"
-            text={`Selamat belajar, ${displayName}`}
-            className="block font-display text-lg font-bold text-[#0D3B66]"
-          />
+          <h2 className="font-display text-lg font-bold text-[#0D3B66]">
+            {`Selamat belajar, ${displayName}`}
+          </h2>
         </div>
         <p className="mt-1 text-sm text-[#4B586B]">
           Akun belajar ini dijaga privasinya dengan izin orang tua/wali dan hanya menampilkan materi kelas Anda.
@@ -953,7 +951,9 @@ export default function App() {
     const shareToken = window.location.pathname.slice(3).split('/')[0] ?? '';
     return (
       <Suspense fallback={<RouteLoadingFallback />}>
-        <PublicFormRunner token={shareToken} />
+        <div className="tab-pane-enter">
+          <PublicFormRunner token={shareToken} />
+        </div>
       </Suspense>
     );
   }
@@ -961,11 +961,11 @@ export default function App() {
   if (route === '/join') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10">
-        <div className="w-full max-w-md rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
+        <div className="tab-pane-enter w-full max-w-md rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
           <div className="flex items-center gap-3">
             <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
             <div>
-              <FadeContent as="h1" text="Gabung Kelas Live" className="block font-display text-xl font-bold text-[#0D3B66]" />
+              <h1 className="font-display text-xl font-bold text-[#0D3B66]">Gabung Kelas Live</h1>
               <p className="text-xs text-[#4B586B]">SMP Negeri 4 Kota Serang</p>
             </div>
           </div>
@@ -1186,12 +1186,7 @@ export default function App() {
                 </button>
               </WarmTooltip>
               <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-7 w-7 shrink-0 md:hidden" />
-              <FadeContent
-                key={activeTitle}
-                as="span"
-                text={activeTitle}
-                className="truncate font-display text-base font-bold text-[#0D3B66]"
-              />
+              <span className="truncate font-display text-base font-bold text-[#0D3B66]">{activeTitle}</span>
             </div>
 
             <div className="flex shrink-0 items-center gap-2.5">
@@ -1452,7 +1447,9 @@ export default function App() {
     const token = window.location.pathname.slice('/student/activate/'.length).trim();
     return (
       <Suspense fallback={<RouteLoadingFallback />}>
-        <StudentActivateView token={token} onGoLogin={() => navigate('/login')} />
+        <div className="tab-pane-enter">
+          <StudentActivateView token={token} onGoLogin={() => navigate('/login')} />
+        </div>
       </Suspense>
     );
   }
@@ -1466,12 +1463,9 @@ export default function App() {
               <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-9 w-9 shrink-0" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <FadeContent
-                    key={studentIdentity?.fullName ?? 'student'}
-                    as="h1"
-                    text={studentIdentity ? `Portal Siswa - ${studentIdentity.fullName}` : 'Portal Siswa'}
-                    className="block font-display text-lg font-bold text-[#0D3B66]"
-                  />
+                  <h1 className="font-display text-lg font-bold text-[#0D3B66]">
+                    {studentIdentity ? `Portal Siswa - ${studentIdentity.fullName}` : 'Portal Siswa'}
+                  </h1>
                   {studentIdentity && (
                     <span className="font-mono-code inline-flex items-center whitespace-nowrap rounded-full bg-[#EBF3FA] px-2.5 py-0.5 text-[11px] font-semibold text-[#0D3B66]">
                       NIS: {studentIdentity.studentCode}
@@ -1592,27 +1586,16 @@ export default function App() {
   // Default: Unified Login (/login)
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10">
-      <BorderGlow className="w-full max-w-md" radiusClass="rounded-3xl">
-        <div className="w-full rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
-          <div className="flex items-center gap-3">
-            <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
-            <div className="min-w-0">
-              <FadeContent as="h1" text="Ruang Belajar Ibu Uus" className="block font-display text-xl font-bold text-[#0D3B66]" />
-              <p className="text-xs text-[#4B586B]">
-                Masuk untuk Guru atau Siswa ({' '}
-                <RotatingText
-                  texts={[
-                    'Bahan Ajar & Modul',
-                    'Rencana Ajar (RPM)',
-                    'Kuis & Ujian Live',
-                    'Daftar Nilai Siswa',
-                  ]}
-                  className="font-semibold text-[#0D3B66]"
-                />
-                {' '})
-              </p>
-            </div>
+      <div className="tab-pane-enter w-full max-w-md rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
+        <div className="flex items-center gap-3">
+          <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
+          <div className="min-w-0">
+            <h1 className="font-display text-xl font-bold text-[#0D3B66]">Ruang Belajar Ibu Uus</h1>
+            <p className="text-xs text-[#4B586B]">
+              Masuk untuk Guru atau Siswa (pakai NIS atau nama pengguna)
+            </p>
           </div>
+        </div>
 
         <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
           <div>
@@ -1712,8 +1695,7 @@ export default function App() {
           </div>
           <span className="text-[#6E7A8A]">SMP Negeri 4 Kota Serang</span>
         </div>
-        </div>
-      </BorderGlow>
+      </div>
     </div>
   );
 }

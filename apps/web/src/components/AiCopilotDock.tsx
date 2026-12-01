@@ -72,9 +72,9 @@ const PROMPT_BAR_SOURCES: PromptBarSource[] = [
 ];
 
 const PROMPT_BAR_MODELS: PromptBarModel[] = [
-  { key: 'ringkas', name: 'Cepat & Ringkas', tag: 'Harian' },
-  { key: 'detail', name: 'Detail Mengajar', tag: 'Lengkap' },
-  { key: 'bilingual', name: 'Bahasa Inggris', tag: 'Bilingual' },
+  { key: 'ringkas', name: 'Ringkas', tag: 'Harian' },
+  { key: 'detail', name: 'Detail', tag: 'Lengkap' },
+  { key: 'bilingual', name: 'Inggris', tag: 'Bilingual' },
 ];
 
 const PROMPT_BAR_EFFORTS = ['Singkat', 'Seimbang', 'Mendalam'];
@@ -1490,8 +1490,8 @@ export function AiCopilotDock({
         </div>
 
         {sessionDrawerOpen && (
-          <div className="mt-2 space-y-2 rounded-xl border border-[#C4B7A0] bg-[#FAF8F5] p-2.5 text-xs">
-            <div className="flex items-center gap-1.5 rounded-lg border border-[#E2D9C8] bg-white px-2.5 py-1.5">
+          <div className="mt-2 space-y-2 rounded-2xl border border-[#C4B7A0] bg-[#FAF8F5] p-2.5 text-xs">
+            <div className="flex items-center gap-1.5 rounded-xl border border-[#E2D9C8] bg-white px-2.5 py-1.5">
               <Search className="h-3.5 w-3.5 shrink-0 text-[#6E7A8A]" />
               <input
                 type="search"
@@ -1503,7 +1503,7 @@ export function AiCopilotDock({
               />
             </div>
 
-            <div className="max-h-52 space-y-1 overflow-y-auto pr-0.5">
+            <div className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5">
               {rooms
                 .filter((r) => !sessionSearch.trim() || r.title.toLowerCase().includes(sessionSearch.trim().toLowerCase()))
                 .map((room) => {
@@ -1513,7 +1513,7 @@ export function AiCopilotDock({
                   return (
                     <div
                       key={room.id}
-                      className={`rounded-lg border px-2.5 py-2 transition-colors ${
+                      className={`rounded-xl border px-2.5 py-2 transition-colors ${
                         isActive ? 'border-[#0D3B66] bg-[#EBF3FA]' : 'border-[#E2D9C8] bg-white hover:border-[#C4B7A0]'
                       }`}
                     >
@@ -1532,13 +1532,13 @@ export function AiCopilotDock({
                               }
                             }}
                             aria-label="Nama baru sesi obrolan"
-                            className="min-w-0 flex-1 rounded border border-[#0D3B66]/40 bg-white px-2 py-1 text-xs text-[#0D3B66] focus:outline-none"
+                            className="min-w-0 flex-1 rounded-lg border border-[#0D3B66]/40 bg-white px-2 py-1 text-xs text-[#0D3B66] focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={() => void handleSaveRenameRoom(room.id)}
                             aria-label="Simpan nama sesi"
-                            className="cursor-pointer rounded bg-[#5F8F72] p-1 text-white"
+                            className="cursor-pointer rounded-lg bg-[#5F8F72] p-1 text-white"
                           >
                             <Check className="h-3.5 w-3.5" />
                           </button>
@@ -1546,7 +1546,7 @@ export function AiCopilotDock({
                             type="button"
                             onClick={() => setEditingRoomId(null)}
                             aria-label="Batal ubah nama sesi"
-                            className="cursor-pointer rounded border border-[#E2D9C8] bg-white p-1 text-[#4B586B]"
+                            className="cursor-pointer rounded-lg border border-[#E2D9C8] bg-white p-1 text-[#4B586B]"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1560,14 +1560,14 @@ export function AiCopilotDock({
                             <button
                               type="button"
                               onClick={() => void handleDeleteRoom(room.id)}
-                              className="cursor-pointer rounded bg-[#D65A71] px-2 py-0.5 text-[11px] font-semibold text-white"
+                              className="cursor-pointer rounded-lg bg-[#D65A71] px-2 py-0.5 text-[11px] font-semibold text-white"
                             >
                               Ya, Hapus
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteRoomId(null)}
-                              className="cursor-pointer rounded border border-[#E2D9C8] bg-white px-2 py-0.5 text-[11px] font-medium text-[#4B586B]"
+                              className="cursor-pointer rounded-lg border border-[#E2D9C8] bg-white px-2 py-0.5 text-[11px] font-medium text-[#4B586B]"
                             >
                               Batal
                             </button>
@@ -1594,7 +1594,7 @@ export function AiCopilotDock({
                               onClick={() => void handleTogglePinRoom(room)}
                               aria-label={room.pinned ? `Lepas sematan ${room.title}` : `Sematkan ${room.title}`}
                               title={room.pinned ? 'Lepas sematan' : 'Sematkan ke atas'}
-                              className={`cursor-pointer rounded p-1 ${
+                              className={`cursor-pointer rounded-lg p-1 ${
                                 room.pinned ? 'text-[#C79A3A] hover:bg-[#FEF6E2]' : 'text-[#6E7A8A] hover:bg-[#FAF8F5]'
                               }`}
                             >
@@ -1609,7 +1609,7 @@ export function AiCopilotDock({
                               }}
                               aria-label={`Ubah nama ${room.title}`}
                               title="Ubah nama sesi"
-                              className="cursor-pointer rounded p-1 text-[#4B586B] hover:bg-[#FAF8F5] hover:text-[#0D3B66]"
+                              className="cursor-pointer rounded-lg p-1 text-[#4B586B] hover:bg-[#FAF8F5] hover:text-[#0D3B66]"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
@@ -1621,7 +1621,7 @@ export function AiCopilotDock({
                               }}
                               aria-label={`Hapus sesi ${room.title}`}
                               title="Hapus sesi"
-                              className="cursor-pointer rounded p-1 text-[#A61D2F] hover:bg-[#FDECEE]"
+                              className="cursor-pointer rounded-lg p-1 text-[#A61D2F] hover:bg-[#FDECEE]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1650,7 +1650,7 @@ export function AiCopilotDock({
         </div>
 
         {showAllCommands && (
-          <div className="space-y-2 rounded-xl border border-[#C4B7A0] bg-[#FAF8F5] p-3 text-xs">
+          <div className="space-y-2 rounded-2xl border border-[#C4B7A0] bg-[#FAF8F5] p-3 text-xs">
             {ALL_MODULE_EXAMPLES.map((grp) => (
               <div key={grp.group}>
                 <div className="mb-1 text-[11px] font-bold text-[#7A5A12]">{grp.group}</div>

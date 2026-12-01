@@ -35,8 +35,6 @@ export interface PortfolioCopy {
     privacy: string;
     joinRoom: string;
     loginWorkspace: string;
-    menuLabel: string;
-    closeLabel: string;
   };
   hero: {
     badge: string;
@@ -93,8 +91,6 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       privacy: 'Privasi Siswa',
       joinRoom: 'Gabung Kuis Kelas',
       loginWorkspace: 'Masuk Ruang Kerja',
-      menuLabel: 'Jelajahi',
-      closeLabel: 'Tutup',
     },
     hero: {
       badge: 'SMP Negeri 4 Kota Serang, Banten',
@@ -320,8 +316,6 @@ export const PORTFOLIO_COPY: Record<Locale, PortfolioCopy> = {
       privacy: 'Student Privacy',
       joinRoom: 'Join Class (/join)',
       loginWorkspace: 'Open Workspace',
-      menuLabel: 'Explore',
-      closeLabel: 'Close',
     },
     hero: {
       badge: 'SMP Negeri 4 Kota Serang, Banten',

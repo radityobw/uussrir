@@ -39,7 +39,7 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
-import { FadeContent, TabTransition } from './MotionMicro';
+import { TabTransition } from './MotionMicro';
 import { HoldButton, ScrubField } from './WorkspaceMicro';
 import { generateQrMatrix } from '../lib/qr-svg';
 import { useEscapeKey } from '../lib/useEscapeKey';
@@ -1211,11 +1211,7 @@ export function AssessmentLiveView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <FadeContent
-            as="h1"
-            text="Kuis & Ujian Kelas Live"
-            className="block font-display text-2xl font-bold text-[#0D3B66]"
-          />
+          <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Kuis &amp; Ujian Kelas Live</h1>
           <p className="mt-1 text-sm text-[#4B586B]">
             Buat soal kuis atau ujian, tampilkan kode PIN di layar proyektor kelas, dan pantau siswa yang sedang mengerjakan.
           </p>

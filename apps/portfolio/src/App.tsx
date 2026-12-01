@@ -3,7 +3,6 @@ import Lenis from 'lenis';
 import {
   ArrowDown,
   ArrowUpRight,
-  ChevronDown,
   Globe,
   Lock,
   ShieldCheck,
@@ -13,7 +12,6 @@ import { PORTFOLIO_COPY, type Locale } from './data/content';
 import { useScrollReveal } from './hooks/useScrollReveal';
 import { useSmoothSectionSnap } from './hooks/useSmoothSectionSnap';
 import {
-  BorderGlow,
   CountUp,
   FadeContent,
   Magnet,
@@ -22,8 +20,6 @@ import {
   ShinyText,
   SpotlightCard,
 } from './components/ReactBitsMotion';
-import { CardNav, type CardNavGroup } from './components/CardNav';
-import { ScrollStack } from './components/ScrollStack';
 
 const Logo3DStage = lazy(() => import('./components/Logo3DStage'));
 
@@ -100,7 +96,6 @@ export default function App() {
   const [activeSectionId, setActiveSectionId] = useState('chapter-1');
   const [inStory, setInStory] = useState(true);
   const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [cardNavOpen, setCardNavOpen] = useState(false);
   const [livePublicMaterials, setLivePublicMaterials] = useState<LivePublicMaterialRecord[]>([]);
   const [activePublicMaterial, setActivePublicMaterial] = useState<PublicMaterialItem | null>(null);
   const [privacyPage, setPrivacyPage] = useState(() =>
@@ -264,12 +259,12 @@ export default function App() {
   useEffect(() => {
     const lenis = lenisRef.current;
     if (!lenis) return;
-    if (privacyOpen || activePublicMaterial || cardNavOpen) {
+    if (privacyOpen || activePublicMaterial) {
       lenis.stop();
     } else {
       lenis.start();
     }
-  }, [privacyOpen, activePublicMaterial, cardNavOpen]);
+  }, [privacyOpen, activePublicMaterial]);
 
   useScrollReveal({
     enabled: !reducedMotion && !redirectPath && !privacyPage,
@@ -279,7 +274,7 @@ export default function App() {
   const { glideToElement } = useSmoothSectionSnap({
     lenisRef,
     enabled: !reducedMotion && !redirectPath && !privacyPage,
-    paused: privacyOpen || Boolean(activePublicMaterial) || cardNavOpen,
+    paused: privacyOpen || Boolean(activePublicMaterial),
     onActiveSectionChange: (sectionId) => {
       setActiveSectionId(sectionId);
     },
@@ -325,7 +320,7 @@ export default function App() {
     const targetUrl = getWorkspaceUrl(redirectPath);
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10 text-[#1A2433]">
-        <div className="w-full max-w-md border border-[#E2D9C8] bg-[#FFFFFF] p-7 text-center">
+        <div className="w-full max-w-md rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 text-center">
           <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="mx-auto h-11 w-11 object-contain" />
           <FadeContent
             as="h1"
@@ -339,7 +334,7 @@ export default function App() {
           <div className="mt-5 flex flex-col gap-2">
             <a
               href={targetUrl}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0D3B66] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#092B4C]"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0D3B66] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#092B4C]"
             >
               <span>Lanjutkan Sekarang</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -347,7 +342,7 @@ export default function App() {
             <button
               type="button"
               onClick={closePrivacyRoute}
-              className="cursor-pointer rounded-md border border-[#E2D9C8] px-4 py-2 text-xs font-semibold text-[#4B586B] hover:bg-[#F2EDE4]"
+              className="cursor-pointer rounded-xl border border-[#E2D9C8] px-4 py-2 text-xs font-semibold text-[#4B586B] hover:bg-[#F2EDE4]"
             >
               Kembali ke Portofolio
             </button>
@@ -360,7 +355,7 @@ export default function App() {
   if (privacyPage) {
     return (
       <div className="min-h-screen bg-[#FAF8F5] px-4 py-10 text-[#1A2433] sm:px-6">
-        <div className="mx-auto max-w-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 sm:p-10">
+        <div className="mx-auto max-w-3xl rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 sm:p-10">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2D9C8] pb-5">
             <div className="flex items-center gap-3">
               <ShieldCheck className="h-6 w-6 shrink-0 text-[#5F8F72]" />
@@ -377,7 +372,7 @@ export default function App() {
             <button
               type="button"
               onClick={closePrivacyRoute}
-              className="cursor-pointer rounded-md bg-[#0D3B66] px-4 py-2 text-xs font-semibold text-white hover:bg-[#092B4C]"
+              className="cursor-pointer rounded-xl bg-[#0D3B66] px-4 py-2 text-xs font-semibold text-white hover:bg-[#092B4C]"
             >
               {locale === 'id' ? 'Kembali ke Halaman Utama' : 'Back to Home'}
             </button>
@@ -397,7 +392,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setLocale((prev) => (prev === 'id' ? 'en' : 'id'))}
-              className="cursor-pointer rounded-md border border-[#E2D9C8] bg-[#FAF8F5] px-3 py-1.5 font-semibold text-[#0D3B66]"
+              className="cursor-pointer rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] px-3 py-1.5 font-semibold text-[#0D3B66]"
             >
               {locale.toUpperCase()}
             </button>
@@ -408,40 +403,8 @@ export default function App() {
   }
 
   const scrollToElement = (id: string) => {
-    setCardNavOpen(false);
     glideToElement(id, 760);
   };
-
-  const cardNavGroups: CardNavGroup[] = [
-    {
-      title: locale === 'id' ? 'Profil & Cerita' : 'Profile & Practice',
-      subtitle: locale === 'id' ? 'Perjalanan mengajar sejak 2000 di SMPN 4 Kota Serang.' : 'Teaching experience since 2000 at SMPN 4 Kota Serang.',
-      tone: 'cream',
-      links: [
-        { label: t.nav.philosophy, sectionId: 'chapter-2' },
-        { label: t.nav.profile, sectionId: 'educator-profile' },
-      ],
-    },
-    {
-      title: locale === 'id' ? 'Sumber Belajar' : 'Study Resources',
-      subtitle: locale === 'id' ? 'Bahan ajar terbuka dan struktur kerja guru.' : 'Open study handouts and teaching structure.',
-      tone: 'sage',
-      links: [
-        { label: t.nav.materials, sectionId: 'open-materials' },
-        { label: t.nav.workspace, sectionId: 'workspace-overview' },
-      ],
-    },
-    {
-      title: locale === 'id' ? 'Akses Portal' : 'Portal Access',
-      subtitle: locale === 'id' ? 'Masuk ke Ruang Guru, Portal Siswa, atau Kuis Live.' : 'Sign in to Teacher Workspace, Student Portal, or Live Quiz.',
-      tone: 'navy',
-      links: [
-        { label: t.finalCta.enterWorkspace, href: getWorkspaceUrl('/login') },
-        { label: t.finalCta.joinClass, href: getWorkspaceUrl('/join') },
-        { label: t.nav.privacy, action: 'privacy' },
-      ],
-    },
-  ];
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1A2433] selection:bg-[#0D3B66] selection:text-white">
@@ -515,23 +478,9 @@ export default function App() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setCardNavOpen((v) => !v)}
-              aria-expanded={cardNavOpen}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                cardNavOpen
-                  ? 'border-[#0D3B66] bg-[#EBF3FA] text-[#0D3B66]'
-                  : 'border-[#E2D9C8] bg-white text-[#0D3B66] hover:bg-[#F2EDE4]'
-              }`}
-            >
-              <span>{cardNavOpen ? t.nav.closeLabel : t.nav.menuLabel}</span>
-              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${cardNavOpen ? 'rotate-180' : ''}`} />
-            </button>
-
-            <button
-              type="button"
               onClick={() => setLocale((prev) => (prev === 'id' ? 'en' : 'id'))}
               aria-label="Toggle language"
-              className="flex cursor-pointer items-center gap-1 rounded-md border border-[#E2D9C8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0D3B66] transition-colors hover:bg-[#F2EDE4]"
+              className="flex cursor-pointer items-center gap-1 rounded-xl border border-[#E2D9C8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0D3B66] transition-colors hover:bg-[#F2EDE4]"
             >
               <Globe className="h-3.5 w-3.5" />
               <span>{locale.toUpperCase()}</span>
@@ -539,7 +488,7 @@ export default function App() {
 
             <a
               href={getWorkspaceUrl('/login')}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#0D3B66] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#092B4C]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D3B66] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#092B4C]"
             >
               <span>{t.nav.loginWorkspace}</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -556,14 +505,6 @@ export default function App() {
           />
         </div>
       </header>
-
-      <CardNav
-        open={cardNavOpen}
-        onClose={() => setCardNavOpen(false)}
-        groups={cardNavGroups}
-        onNavigateSection={scrollToElement}
-        onOpenPrivacy={openPrivacyRoute}
-      />
 
       {/* 3D Scroll Storytelling Region (True Dedicated Split Stage: Zero Canvas-Text Overlap) */}
       <div id="top" ref={storyContainerRef} className="relative bg-[#FAF8F5] pt-14 lg:pt-16">
@@ -662,7 +603,7 @@ export default function App() {
                 </div>
 
                 <div
-                  className="hero-in mt-3 inline-flex flex-wrap items-center gap-2 rounded-md border border-[#E2D9C8] bg-white px-3 py-1.5 text-xs"
+                  className="hero-in mt-3 inline-flex flex-wrap items-center gap-2 rounded-xl border border-[#E2D9C8] bg-white px-3 py-1.5 text-xs"
                   style={{ '--reveal-delay': '240ms' } as CSSProperties}
                 >
                   <span className="font-mono-code font-bold text-[#7A5A12]">
@@ -689,7 +630,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => scrollToElement('chapter-2')}
-                      className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#0D3B66] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0D3B66] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
                     >
                       <span>{t.hero.primaryCta}</span>
                       <ArrowDown className="h-4 w-4" />
@@ -754,39 +695,37 @@ export default function App() {
               id="chapter-5"
               className="snap-section flex min-h-[72vh] items-center border-t border-[#E2D9C8]/70 py-14 lg:min-h-[calc(100vh-4rem)] lg:py-16"
             >
-              <BorderGlow className="w-full max-w-xl">
-                <div className="w-full border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-7 sm:p-9">
-                  <p className="font-mono-code text-xs font-bold tracking-[0.14em] text-[#7A5A12] uppercase">
-                    {t.finalCta.eyebrow}
-                  </p>
-                  <FadeContent
-                    as="h2"
-                    text={t.finalCta.heading}
-                    className="font-display mt-2 block text-2xl font-bold text-[#0D3B66] sm:text-3xl"
-                  />
-                  <p className="mt-3 text-sm leading-relaxed text-[#4B586B] sm:text-base">
-                    {t.finalCta.desc}
-                  </p>
+              <div className="w-full max-w-xl rounded-2xl border border-[#E2D9C8] border-t-2 border-t-[#0D3B66] bg-[#FFFFFF] p-7 shadow-xs sm:p-9">
+                <p className="font-mono-code text-xs font-bold tracking-[0.14em] text-[#7A5A12] uppercase">
+                  {t.finalCta.eyebrow}
+                </p>
+                <FadeContent
+                  as="h2"
+                  text={t.finalCta.heading}
+                  className="font-display mt-2 block text-2xl font-bold text-[#0D3B66] sm:text-3xl"
+                />
+                <p className="mt-3 text-sm leading-relaxed text-[#4B586B] sm:text-base">
+                  {t.finalCta.desc}
+                </p>
 
-                  <div className="mt-7 flex flex-wrap items-center gap-3">
-                    <Magnet>
-                      <a
-                        href={getWorkspaceUrl('/login')}
-                        className="inline-flex items-center gap-2 rounded-md bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
-                      >
-                        <span>{t.finalCta.enterWorkspace}</span>
-                        <ArrowUpRight className="h-4 w-4" />
-                      </a>
-                    </Magnet>
+                <div className="mt-7 flex flex-wrap items-center gap-3">
+                  <Magnet>
                     <a
-                      href={getWorkspaceUrl('/join')}
-                      className="inline-flex items-center gap-2 rounded-md bg-[#D65A71] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                      href={getWorkspaceUrl('/login')}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#092B4C]"
                     >
-                      <span>{t.finalCta.joinClass}</span>
+                      <span>{t.finalCta.enterWorkspace}</span>
+                      <ArrowUpRight className="h-4 w-4" />
                     </a>
-                  </div>
+                  </Magnet>
+                  <a
+                    href={getWorkspaceUrl('/join')}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#D65A71] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    <span>{t.finalCta.joinClass}</span>
+                  </a>
                 </div>
-              </BorderGlow>
+              </div>
             </section>
           </div>
         </div>
@@ -870,7 +809,7 @@ export default function App() {
                 as="button"
                 type="button"
                 onClick={() => setActivePublicMaterial(item)}
-                className="group flex w-full min-w-0 cursor-pointer flex-col justify-between border border-[#E2D9C8]/80 bg-white p-5 text-left hover:border-[#0D3B66]"
+                className="group flex w-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-[#E2D9C8]/80 bg-white p-5 text-left hover:border-[#0D3B66]"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -894,7 +833,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* Workspace Architecture (Sticky ScrollStack Deck) */}
+        {/* Workspace Architecture Grid */}
         <section id="workspace-overview" className="snap-section border-t border-[#E2D9C8] bg-[#FAF8F5] py-20">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-12">
             <div className="lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
@@ -909,31 +848,28 @@ export default function App() {
               <ScrollReveal text={t.workspaceSection.subheading} className="mt-3 text-base text-[#4B586B]" />
             </div>
 
-            <div className="lg:col-span-7">
-              <ScrollStack
-                items={t.workspaceSection.cards.map((card, cardIdx) => (
-                  <BorderGlow key={card.title}>
-                    <a
-                      href={getWorkspaceUrl(WORKSPACE_CARD_ROUTES[cardIdx] ?? '/teacher/dashboard')}
-                      className="group block border border-[#E2D9C8] bg-white p-6 shadow-xs transition-colors hover:border-[#0D3B66]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3 text-xs">
-                          <span className="font-mono-code font-bold text-[#7A5A12]">
-                            {String(cardIdx + 1).padStart(2, '0')}
-                          </span>
-                          <span className="font-semibold text-[#4B586B] uppercase">{card.tag}</span>
-                        </div>
-                        <ArrowUpRight className="h-4 w-4 text-[#6E7A8A] transition-colors group-hover:text-[#0D3B66]" />
-                      </div>
-                      <h3 className="font-display mt-2.5 text-lg font-bold text-[#0D3B66] group-hover:underline">
-                        {card.title}
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{card.desc}</p>
-                    </a>
-                  </BorderGlow>
-                ))}
-              />
+            <div className="grid gap-5 sm:grid-cols-2 lg:col-span-7">
+              {t.workspaceSection.cards.map((card, cardIdx) => (
+                <a
+                  key={card.title}
+                  href={getWorkspaceUrl(WORKSPACE_CARD_ROUTES[cardIdx] ?? '/teacher/dashboard')}
+                  className="group block rounded-2xl border border-[#E2D9C8] bg-white p-6 shadow-xs transition-colors hover:border-[#0D3B66]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="font-mono-code font-bold text-[#7A5A12]">
+                        {String(cardIdx + 1).padStart(2, '0')}
+                      </span>
+                      <span className="font-semibold text-[#4B586B] uppercase">{card.tag}</span>
+                    </div>
+                    <ArrowUpRight className="h-4 w-4 text-[#6E7A8A] transition-colors group-hover:text-[#0D3B66]" />
+                  </div>
+                  <h3 className="font-display mt-2.5 text-lg font-bold text-[#0D3B66] group-hover:underline">
+                    {card.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#4B586B]">{card.desc}</p>
+                </a>
+              ))}
             </div>
           </div>
         </section>
@@ -948,7 +884,7 @@ export default function App() {
               <img
                 src="/assets/uussrir-logo-blender.svg"
                 alt="Uus Teaching Workspace"
-                className="h-10 w-10 rounded-md bg-white/95 p-1 object-contain"
+                className="h-10 w-10 rounded-xl bg-white/95 p-1 object-contain"
               />
               <div>
                 <div className="font-display text-base font-bold text-white">
@@ -964,7 +900,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPrivacyOpen(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-white/25 px-3 py-1.5 text-white transition-colors hover:bg-white/10"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/25 px-3 py-1.5 text-white transition-colors hover:bg-white/10"
               >
                 <ShieldCheck className="h-4 w-4 text-[#C79A3A]" />
                 <span>{t.nav.privacy}</span>
@@ -991,7 +927,7 @@ export default function App() {
         >
           <div
             data-lenis-prevent
-            className="max-h-[90vh] w-full max-w-xl overflow-y-auto border border-[#E2D9C8] bg-[#FFFFFF] p-6 shadow-2xl sm:p-8"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6 shadow-2xl sm:p-8"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -1008,7 +944,7 @@ export default function App() {
                 type="button"
                 onClick={() => setPrivacyOpen(false)}
                 aria-label="Close"
-                className="cursor-pointer rounded-md p-1.5 text-[#4B586B] hover:bg-[#F2EDE4]"
+                className="cursor-pointer rounded-xl p-1.5 text-[#4B586B] hover:bg-[#F2EDE4]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1027,7 +963,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPrivacyOpen(false)}
-                className="cursor-pointer rounded-md bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#092B4C]"
+                className="cursor-pointer rounded-xl bg-[#0D3B66] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#092B4C]"
               >
                 {t.privacyModal.close}
               </button>
@@ -1049,7 +985,7 @@ export default function App() {
         >
           <div
             data-lenis-prevent
-            className="max-h-[90vh] w-full max-w-2xl min-w-0 overflow-y-auto border border-[#E2D9C8] bg-[#FFFFFF] p-6 shadow-2xl sm:p-8"
+            className="max-h-[90vh] w-full max-w-2xl min-w-0 overflow-y-auto rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6 shadow-2xl sm:p-8"
           >
             <div className="flex items-start justify-between gap-4 border-b border-[#E2D9C8] pb-4">
               <div className="min-w-0">
@@ -1077,7 +1013,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActivePublicMaterial(null)}
                 aria-label={locale === 'id' ? 'Tutup jendela materi' : 'Close material dialog'}
-                className="shrink-0 cursor-pointer rounded-md p-1.5 text-[#4B586B] hover:bg-[#F2EDE4]"
+                className="shrink-0 cursor-pointer rounded-xl p-1.5 text-[#4B586B] hover:bg-[#F2EDE4]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1091,11 +1027,11 @@ export default function App() {
               )}
 
               {activePublicMaterial.contentText.trim() ? (
-                <div className="whitespace-pre-wrap break-words border border-[#E2D9C8] bg-[#FAF8F5] p-4 text-sm leading-relaxed text-[#223042]">
+                <div className="whitespace-pre-wrap break-words rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-4 text-sm leading-relaxed text-[#223042]">
                   {activePublicMaterial.contentText}
                 </div>
               ) : (
-                <div className="border border-[#E2D9C8] bg-[#FAF8F5] p-4 text-sm leading-relaxed text-[#4B586B]">
+                <div className="rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-4 text-sm leading-relaxed text-[#4B586B]">
                   {locale === 'id'
                     ? 'Ringkasan pelajaran terbuka sudah siap dibaca. Untuk mengunduh lembar kerja lengkap dan rekaman audio kelas, silakan masuk ke Portal Siswa.'
                     : 'This open study summary is ready to read. Please sign in to the Student Portal to download full worksheets and class audio recordings.'}
@@ -1106,7 +1042,7 @@ export default function App() {
             <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-[#E2D9C8] pt-5">
               <a
                 href={getWorkspaceUrl('/student/materials')}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#0D3B66]/35 bg-white px-4 py-2 text-sm font-semibold text-[#0D3B66] hover:bg-[#F2EDE4]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#0D3B66]/35 bg-white px-4 py-2 text-sm font-semibold text-[#0D3B66] hover:bg-[#F2EDE4]"
               >
                 <span>{locale === 'id' ? 'Buka di Portal Siswa' : 'Open in Student Portal'}</span>
                 <ArrowUpRight className="h-4 w-4" />
@@ -1114,7 +1050,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePublicMaterial(null)}
-                className="cursor-pointer rounded-md bg-[#0D3B66] px-5 py-2 text-sm font-semibold text-white hover:bg-[#092B4C]"
+                className="cursor-pointer rounded-xl bg-[#0D3B66] px-5 py-2 text-sm font-semibold text-white hover:bg-[#092B4C]"
               >
                 {locale === 'id' ? 'Tutup' : 'Close'}
               </button>

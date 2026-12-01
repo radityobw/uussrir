@@ -39,7 +39,6 @@ import {
   type ExplorerDragPayload,
 } from './FileExplorerKit';
 import { WordProcessorEditor } from './WordProcessorEditor';
-import { FadeContent } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { useEscapeKey } from '../lib/useEscapeKey';
 
@@ -689,11 +688,7 @@ export function WordWorkspaceView() {
           <div className="flex min-w-0 items-center gap-2">
             <FileText className="h-5 w-5 shrink-0 text-[#0D3B66]" />
             <div className="min-w-0">
-              <FadeContent
-                as="h1"
-                text="Dokumen Word"
-                className="block font-display truncate text-xl font-bold text-[#0D3B66]"
-              />
+              <h1 className="font-display truncate text-xl font-bold text-[#0D3B66]">Dokumen Word</h1>
             </div>
           </div>
 
@@ -709,11 +704,10 @@ export function WordWorkspaceView() {
             <button
               type="button"
               onClick={() => setShowExplorer((v) => !v)}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                showExplorer
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${showExplorer
                   ? 'border-[#0D3B66] bg-[#EBF3FA] text-[#0D3B66]'
                   : 'border-[#C4B7A0] bg-white text-[#0D3B66] hover:bg-[#FAF8F5]'
-              }`}
+                }`}
             >
               <FolderOpen className="h-3.5 w-3.5" />
               <span>Folder &amp; Daftar ({docs.length})</span>
@@ -750,11 +744,10 @@ export function WordWorkspaceView() {
                 key={opt.id}
                 type="button"
                 onClick={() => setCategoryFilter(opt.id)}
-                className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  categoryFilter === opt.id
+                className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${categoryFilter === opt.id
                     ? 'bg-[#0D3B66] text-white'
                     : 'bg-white text-[#4B586B] hover:bg-[#FAF8F5] hover:text-[#0D3B66]'
-                }`}
+                  }`}
               >
                 {opt.label}
               </button>
@@ -877,7 +870,7 @@ export function WordWorkspaceView() {
             />
 
             {explorerDocs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#C4B7A0] bg-white p-6 text-center text-xs text-[#4B586B]">
+              <div className="rounded-2xl border border-dashed border-[#C4B7A0] bg-white p-6 text-center text-xs text-[#4B586B]">
                 Belum ada dokumen Word di lokasi atau kategori ini. Klik <strong>+ Dokumen Baru</strong> untuk mulai menulis, atau seret dokumen ke folder ini.
               </div>
             ) : (
@@ -900,11 +893,10 @@ export function WordWorkspaceView() {
                         e.preventDefault();
                         setDocContextMenu({ doc, x: e.clientX, y: e.clientY });
                       }}
-                      className={`flex min-w-0 flex-col justify-between gap-2 rounded-xl border p-3 text-xs transition-colors ${
-                        active
+                      className={`flex min-w-0 flex-col justify-between gap-2 rounded-xl border p-3 text-xs transition-colors ${active
                           ? 'border-[#0D3B66] bg-[#EBF3FA]/60'
                           : 'border-[#E2D9C8] bg-white hover:border-[#0D3B66]/45'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <button

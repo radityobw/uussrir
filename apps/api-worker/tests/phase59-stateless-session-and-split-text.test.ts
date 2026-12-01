@@ -230,7 +230,8 @@ describe('Phase 59 Gate: Cross-Isolate Signed Session Tokens & Universal SplitTe
     expect(webCss).toContain('.fade-content.is-visible');
     expect(webApp).toContain("credentials: 'include'");
     expect(webApp).toContain('loginSucceededRef');
-    expect(webApp.match(/<FadeContent\b/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
+    expect(webApp).toContain('<TabTransition activeKey={route}>');
+    expect(webApp).not.toContain('<FadeContent');
 
     const headerViews = [
       'apps/web/src/components/TeacherDashboardView.tsx',
@@ -249,7 +250,8 @@ describe('Phase 59 Gate: Cross-Isolate Signed Session Tokens & Universal SplitTe
     ];
     for (const rel of headerViews) {
       const src = readRepo(rel);
-      expect(src).toContain('<FadeContent');
+      expect(src).not.toContain('<FadeContent');
+      expect(src).not.toContain('<SplitText');
       expect(src).not.toMatch(/[\u2013\u2014]/);
     }
 

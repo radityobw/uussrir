@@ -1162,7 +1162,7 @@ export function CalendarMonthWidget({
           {viewMode === 'agenda' && (
             <div className="space-y-2 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3">
               {agendaItems.length === 0 ? (
-                <div className="rounded-xl bg-white p-6 text-center text-xs text-[#6E7A8A]">
+                <div className="rounded-2xl bg-white p-6 text-center text-xs text-[#6E7A8A]">
                   Tidak ada jadwal pertemuan atau agenda di bulan {MONTH_NAMES_ID[viewMonth]} {viewYear}.
                 </div>
               ) : (

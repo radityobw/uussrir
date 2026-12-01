@@ -267,10 +267,9 @@ export function VoicePill({
         onClick={onStart}
         title="Rekam suara langsung"
         aria-label="Rekam suara langsung"
-        className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#E2D9C8] bg-[#FAF8F5] px-2 py-1 text-[11px] font-semibold text-[#0D3B66] transition-colors hover:border-[#C4B7A0] hover:bg-[#F2EDE4]"
+        className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] text-[#D65A71] transition-colors hover:border-[#C4B7A0] hover:bg-[#F2EDE4]"
       >
-        <Mic className="h-3 w-3 shrink-0 text-[#D65A71]" />
-        <span>Rekam</span>
+        <Mic className="h-3.5 w-3.5 shrink-0" />
       </button>
     );
   }
@@ -803,22 +802,21 @@ export function PromptBar({
         {recordingSlot ? (
           <div className="mt-2 border-t border-[#F2EDE4] pt-2">{recordingSlot}</div>
         ) : (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#F2EDE4] pt-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div className="mt-2 flex flex-nowrap items-center justify-between gap-1.5 border-t border-[#F2EDE4] pt-2">
+          <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1">
             {sources.length > 0 && (
               <button
                 type="button"
                 onClick={() => setOpenMenu((m) => (m === 'source' ? 'none' : 'source'))}
-                title="Tambah sumber konteks atau lampiran (@)"
+                title="Lampirkan berkas atau konteks (@)"
                 aria-label="Tambah konteks atau lampiran"
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
                   openMenu === 'source'
                     ? 'border-[#0D3B66] bg-[#EBF3FA] text-[#0D3B66]'
                     : 'border-[#E2D9C8] bg-[#FAF8F5] text-[#4B586B] hover:border-[#C4B7A0] hover:text-[#0D3B66]'
                 }`}
               >
-                <Plus className="h-3 w-3 shrink-0" />
-                <span>Lampirkan</span>
+                <Plus className="h-3.5 w-3.5 shrink-0" />
               </button>
             )}
 
@@ -828,13 +826,13 @@ export function PromptBar({
                 onClick={() => setOpenMenu((m) => (m === 'command' ? 'none' : 'command'))}
                 title="Daftar perintah cepat (/)"
                 aria-label="Perintah cepat"
-                className={`inline-flex cursor-pointer items-center gap-0.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
                   openMenu === 'command'
                     ? 'border-[#0D3B66] bg-[#EBF3FA] text-[#0D3B66]'
                     : 'border-[#E2D9C8] bg-[#FAF8F5] text-[#4B586B] hover:border-[#C4B7A0] hover:text-[#0D3B66]'
                 }`}
               >
-                <Slash className="h-3 w-3 shrink-0" />
+                <Slash className="h-3.5 w-3.5 shrink-0" />
               </button>
             )}
 
@@ -842,7 +840,9 @@ export function PromptBar({
               <button
                 type="button"
                 onClick={() => setOpenMenu((m) => (m === 'model' ? 'none' : 'model'))}
-                className="inline-flex min-w-0 max-w-[130px] cursor-pointer items-center gap-1 rounded-lg border border-[#E2D9C8] bg-[#FAF8F5] px-2 py-1 text-[11px] font-semibold text-[#0D3B66] hover:border-[#C4B7A0]"
+                title={`Gaya jawaban: ${activeModelObj.name}`}
+                aria-label={`Gaya jawaban: ${activeModelObj.name}`}
+                className="inline-flex h-7 min-w-0 max-w-[82px] shrink cursor-pointer items-center gap-1 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] px-2 text-[11px] font-semibold text-[#0D3B66] hover:border-[#C4B7A0]"
               >
                 <span className="truncate">{activeModelObj.name}</span>
                 <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
@@ -853,15 +853,15 @@ export function PromptBar({
               <button
                 type="button"
                 onClick={() => setOpenMenu((m) => (m === 'effort' ? 'none' : 'effort'))}
-                title="Atur kedalaman analisis"
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                title={`Kedalaman analisis: ${selectedEffort}`}
+                aria-label={`Atur kedalaman analisis (${selectedEffort})`}
+                className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
                   highEffort
                     ? 'border-[#C79A3A] bg-[#FEF6E2] text-[#7A5A12]'
                     : 'border-[#E2D9C8] bg-[#FAF8F5] text-[#4B586B] hover:border-[#C4B7A0]'
                 }`}
               >
-                <SlidersHorizontal className="h-3 w-3 shrink-0" />
-                <span>{selectedEffort}</span>
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
               </button>
             )}
 
@@ -873,18 +873,18 @@ export function PromptBar({
               type="button"
               onClick={onStop}
               aria-label="Hentikan proses"
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#D65A71] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#D65A71] px-2.5 text-[11px] font-semibold text-white hover:opacity-95"
             >
               <Square className="h-3 w-3 shrink-0 fill-current" />
-              <span>Hentikan</span>
+              <span>Stop</span>
             </button>
           ) : (
             <button
               type="submit"
               disabled={!canSend}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#0D3B66] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity disabled:opacity-50"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#0D3B66] px-2.5 text-[11px] font-semibold text-white transition-opacity disabled:opacity-50"
             >
-              <Send className="h-3.5 w-3.5" />
+              <Send className="h-3 w-3 shrink-0" />
               <span>Kirim</span>
             </button>
           )}

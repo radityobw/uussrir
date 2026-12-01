@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../../..');
-const readRepo = (relPath: string) => fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+const readRepo = (relPath: string) => fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8').replace(/\r\n/g, '\n');
 
 describe('Phase 62 Gate: Motion Cleanup, Zero Trailing Text Blur & Full ReactBits PromptBar Parity', () => {
   it('removes VariableProximity, eliminates trailing word blur traps, and removes redundant motion stacking', () => {

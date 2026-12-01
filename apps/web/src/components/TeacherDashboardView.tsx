@@ -17,7 +17,7 @@ import {
   type DashboardSummaryDto,
 } from '../lib/api';
 import { CalendarMonthWidget } from './CalendarMonthWidget';
-import { CountUpMetric, FadeContent, ShinyText, SpotlightCard } from './MotionMicro';
+import { CountUpMetric, SpotlightCard } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { BranchedMenu, WarmTooltip } from './WorkspaceMicro';
 
@@ -173,19 +173,15 @@ export function TeacherDashboardView({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <FadeContent
-                as="h1"
-                text="Selamat mengajar, Ibu Uus"
-                className="block font-display text-2xl font-bold text-[#0D3B66]"
-              />
+              <h1 className="font-display text-2xl font-bold text-[#0D3B66]">Selamat mengajar, Ibu Uus</h1>
               {offlineMode && (
                 <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEF6E2] px-3 py-0.5 text-xs font-semibold text-[#7A5A12]">
                   Mode Contoh
                 </span>
               )}
             </div>
-            <p className="mt-1.5 text-sm">
-              <ShinyText text="SMP Negeri 4 Kota Serang | Tahun Ajaran 2026/2027 Semester 1" />
+            <p className="mt-1.5 text-sm text-[#4B586B]">
+              SMP Negeri 4 Kota Serang | Tahun Ajaran 2026/2027 Semester 1
             </p>
           </div>
 
@@ -204,7 +200,7 @@ export function TeacherDashboardView({
                 },
                 {
                   id: 'quick-word',
-                  label: 'Naskah Word Baru',
+                  label: 'Dokumen Word Baru',
                   hint: 'Tulis surat wali murid atau handout F4/A4',
                   icon: <FileText className="h-4 w-4" />,
                   tone: 'navy',
@@ -350,11 +346,7 @@ export function TeacherDashboardView({
       {/* Calm 2-Column Lower Area */}
       <div className="grid gap-6 @4xl:grid-cols-12">
         <section className="min-w-0 rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-6 @4xl:col-span-8">
-          <FadeContent
-            as="h2"
-            text="Alur Mengajar Hari Ini"
-            className="block font-display text-lg font-bold text-[#0D3B66]"
-          />
+          <h2 className="font-display text-lg font-bold text-[#0D3B66]">Alur Mengajar Hari Ini</h2>
           <p className="mt-1 text-xs text-[#4B586B]">
             Langkah berurutan dari persiapan materi hingga pembagian nilai kepada siswa.
           </p>
@@ -386,13 +378,6 @@ export function TeacherDashboardView({
                   className="cursor-pointer rounded-xl border border-[#C79A3A]/50 bg-[#FEF6E2] px-3.5 py-2 text-xs font-semibold text-[#7A5A12] hover:bg-[#F6E8D2]"
                 >
                   Rencana Ajar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/teacher/word')}
-                  className="cursor-pointer rounded-xl border border-[#E2D9C8] bg-white px-3.5 py-2 text-xs font-semibold text-[#0D3B66] hover:border-[#0D3B66]"
-                >
-                  Dokumen Word
                 </button>
               </div>
             </div>
@@ -469,11 +454,7 @@ export function TeacherDashboardView({
             }}
           />
           <div className="rounded-2xl border border-[#E2D9C8] bg-[#FFFFFF] p-5">
-            <FadeContent
-              as="h2"
-              text="Ringkasan Ruang Kerja"
-              className="block font-display text-base font-bold text-[#0D3B66]"
-            />
+            <h2 className="font-display text-base font-bold text-[#0D3B66]">Ringkasan Ruang Kerja</h2>
 
             <div className="mt-4 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
               <div className="flex items-center justify-between gap-2 text-xs">
