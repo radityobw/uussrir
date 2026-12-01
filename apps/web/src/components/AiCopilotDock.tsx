@@ -1140,11 +1140,26 @@ export function AiCopilotDock({
         });
       }
 
+      const recentHistory = messages
+        .filter((m) => m.id !== 'welcome-1' && m.text.trim().length > 0)
+        .slice(-6)
+        .map((m) => ({
+          role: (m.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+          text: m.text.slice(0, 1400),
+        }));
+
       const res = await chatAiCopilotApi(
         {
           message: clean,
           requestedTool,
           activeRoute,
+          style: selectedModel as 'ringkas' | 'detail' | 'bilingual',
+          effort: selectedEffort as 'Singkat' | 'Seimbang' | 'Mendalam',
+          contextSources: selectedSources.filter(
+            (s): s is 'materials' | 'rpm' | 'grades' | 'students' | 'calendar' =>
+              s === 'materials' || s === 'rpm' || s === 'grades' || s === 'students' || s === 'calendar'
+          ),
+          history: recentHistory.length > 0 ? recentHistory : undefined,
           toolArgs:
             requestedTool === 'update_material_visibility'
               ? { visibility: 'public' }
@@ -1162,6 +1177,14 @@ export function AiCopilotDock({
         : requestedTool
           ? getFriendlyActionTitle(requestedTool)
           : getFriendlyTierBadge(res.tier);
+      const finalSteps = res.providerUsed
+        ? [
+            ...traceSteps,
+            res.providerUsed === 'standar_sekolah'
+              ? 'Diproses dengan mode standar sekolah'
+              : `Diproses dengan layanan AI ${res.providerUsed.toUpperCase()}`,
+          ]
+        : traceSteps;
 
       setMessages((prev) => [
         ...prev,
@@ -1170,7 +1193,7 @@ export function AiCopilotDock({
           role: 'assistant',
           tierBadge: getFriendlyTierBadge(res.tier),
           text: res.reply,
-          thoughtTrace: { durationSec: elapsedSec, steps: traceSteps },
+          thoughtTrace: { durationSec: elapsedSec, steps: finalSteps },
           callChip: { label: chipLabel, status: chipStatus, durationSec: elapsedSec },
           citations: citeRoute ? [{ label: getRouteLinkLabel(citeRoute), route: citeRoute }] : undefined,
         },

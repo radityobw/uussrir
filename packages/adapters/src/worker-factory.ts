@@ -1,5 +1,10 @@
 import type { AppEnv } from '@uussrir/validators';
 import { SafeRuleBasedAIGateway } from './ai-gateway.js';
+import {
+  ByokHttpAIGateway,
+  callByokCopilotText,
+  testByokProviderConnection,
+} from './byok-ai-gateway.js';
 import { AltchaCaptchaAdapter, DisabledCaptchaAdapter, TurnstileCaptchaAdapter } from './captcha.js';
 import { CloudflareEdgeCacheAdapter, NoopEdgeCacheAdapter } from './edge-cache.js';
 import { LocalHashEmbeddingAdapter, OpenAICompatibleEmbeddingAdapter } from './embeddings.js';
@@ -9,6 +14,7 @@ import { MemoryCacheAdapter } from './memory-cache.js';
 import { MemoryS3StorageAdapter } from './memory-storage.js';
 import { LocalDeterministicOCRAdapter, LocalDeterministicSTTAdapter } from './multimodal.js';
 import { MemoryJobQueueAdapter, QStashJobQueueAdapter } from './queue.js';
+import { SigV4S3StorageAdapter } from './sigv4-storage.js';
 import type {
   AIGateway,
   CacheAdapter,
@@ -22,6 +28,12 @@ import type {
   STTAdapter,
 } from './interfaces.js';
 
+export type {
+  ByokCopilotMessage,
+  ByokProviderName,
+  ByokProviderRuntimeConfig,
+} from './byok-ai-gateway.js';
+export type { SigV4S3StorageConfig } from './sigv4-storage.js';
 export type {
   AIGateway,
   AdapterRegistry,
@@ -42,6 +54,8 @@ export type {
 
 export {
   AltchaCaptchaAdapter,
+  ByokHttpAIGateway,
+  callByokCopilotText,
   CloudflareEdgeCacheAdapter,
   DisabledCaptchaAdapter,
   LocalDeterministicOCRAdapter,
@@ -56,6 +70,8 @@ export {
   QStashJobQueueAdapter,
   ResendEmailAdapter,
   SafeRuleBasedAIGateway,
+  SigV4S3StorageAdapter,
+  testByokProviderConnection,
   TurnstileCaptchaAdapter,
 };
 
@@ -66,9 +82,6 @@ export {
 export function createWorkerAdapters(env: AppEnv): AdapterRegistry {
   if (env.CACHE_DRIVER === 'ioredis') {
     throw new Error('Worker runtime requires CACHE_DRIVER=memory instead of ioredis.');
-  }
-  if (env.STORAGE_DRIVER === 's3') {
-    throw new Error('Worker runtime lightweight mode requires STORAGE_DRIVER=memory.');
   }
   if (env.EMAIL_DRIVER === 'smtp') {
     throw new Error('Worker runtime requires EMAIL_DRIVER=resend or memory instead of smtp.');
@@ -87,7 +100,17 @@ export function createWorkerAdapters(env: AppEnv): AdapterRegistry {
         })
       : new MemoryJobQueueAdapter(env.AUTH_SECRET);
 
-  const storage: S3StorageAdapter = new MemoryS3StorageAdapter(env.ASSET_PUBLIC_BASE_URL, env.AUTH_SECRET);
+  const storage: S3StorageAdapter =
+    env.STORAGE_DRIVER === 's3'
+      ? new SigV4S3StorageAdapter({
+          endpoint: env.S3_ENDPOINT,
+          region: env.S3_REGION,
+          bucket: env.S3_BUCKET,
+          accessKeyId: env.S3_ACCESS_KEY_ID,
+          secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+          forcePathStyle: env.S3_FORCE_PATH_STYLE,
+        })
+      : new MemoryS3StorageAdapter(env.ASSET_PUBLIC_BASE_URL, env.AUTH_SECRET);
 
   const captcha: CaptchaAdapter =
     env.CAPTCHA_DRIVER === 'turnstile'

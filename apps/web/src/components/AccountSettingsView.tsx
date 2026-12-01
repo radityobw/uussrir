@@ -23,6 +23,7 @@ import {
   logoutOtherSessionsApi,
   pushOfflineSyncApi,
   setupMfaApi,
+  testAiProviderApi,
   upsertAiProviderApi,
   verifyMfaApi,
   type AiProviderConfigDto,
@@ -205,6 +206,8 @@ export function translateAuditAction(action: string): string {
       return 'Asisten AI memindahkan siswa ke kelas baru';
     case 'AI_ACADEMIC_CALENDAR_DELETED':
       return 'Asisten AI menghapus kalender akademik';
+    case 'AI_PROVIDER_TESTED':
+      return 'Menguji koneksi layanan AI pribadi';
     default:
       return 'Aktivitas keamanan ruang kerja';
   }
@@ -239,6 +242,7 @@ export function AccountSettingsView() {
   const [providerKind, setProviderKind] = useState<AiProviderConfigDto['provider']>('gemini');
   const [providerKeyInput, setProviderKeyInput] = useState('');
   const [dailyBudgetUsd, setDailyBudgetUsd] = useState(2);
+  const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
   const [twoStepEnabled, setTwoStepEnabled] = useState(false);
   const [setupQrUri, setSetupQrUri] = useState<string | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
@@ -441,6 +445,29 @@ export function AccountSettingsView() {
       setNotice('Pengaturan layanan AI dihapus.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus pengaturan layanan AI.');
+    }
+  };
+
+  const handleTestAiProvider = async (id: string) => {
+    setErrorMsg(null);
+    setNotice(null);
+    if (offlineMode) {
+      setNotice('Pengujian koneksi layanan AI memerlukan koneksi ke server.');
+      return;
+    }
+    setTestingProviderId(id);
+    try {
+      const res = await testAiProviderApi(id);
+      if (res.reachable) {
+        setNotice(res.detail);
+      } else {
+        setErrorMsg(res.detail);
+      }
+      void refreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menguji koneksi layanan AI.');
+    } finally {
+      setTestingProviderId(null);
     }
   };
 
@@ -1098,13 +1125,23 @@ export function AccountSettingsView() {
                       Kunci: {prov.maskedKey} | Batas harian: ${prov.dailyBudgetUsd} USD
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteAiProvider(prov.id)}
-                    className="cursor-pointer rounded-lg border border-[#D65A71]/40 px-2.5 py-1 text-[11px] font-semibold text-[#A61D2F] hover:bg-[#FDECEE]"
-                  >
-                    Hapus
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={testingProviderId === prov.id}
+                      onClick={() => void handleTestAiProvider(prov.id)}
+                      className="cursor-pointer rounded-lg border border-[#0D3B66]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA] disabled:opacity-55"
+                    >
+                      {testingProviderId === prov.id ? 'Menguji...' : 'Uji Koneksi'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteAiProvider(prov.id)}
+                      className="cursor-pointer rounded-lg border border-[#D65A71]/40 px-2.5 py-1 text-[11px] font-semibold text-[#A61D2F] hover:bg-[#FDECEE]"
+                    >
+                      Hapus
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Hono } from 'hono';
-import { SafeRuleBasedAIGateway, type AdapterRegistry, type ClassAEvaluationOutput } from '@uussrir/adapters/worker';
+import {
+  ByokHttpAIGateway,
+  callByokCopilotText,
+  SafeRuleBasedAIGateway,
+  testByokProviderConnection,
+  type AdapterRegistry,
+  type ByokProviderName,
+  type ClassAEvaluationOutput,
+} from '@uussrir/adapters/worker';
 import {
   AiBatchWorkflowSchema,
   AiCopilotChatSchema,
@@ -8,6 +16,7 @@ import {
   AiWorkflowConfirmSchema,
   createProblem,
   CreateAiChatSessionSchema,
+  decryptSecret,
   encryptSecret,
   maskApiKey,
   pseudonymizeStudentText,
@@ -16,6 +25,7 @@ import {
   type AppEnv,
 } from '@uussrir/validators';
 import {
+  collectWorkspaceContextSummary,
   COPILOT_TOOL_CATALOG,
   createAiChatSessionRecord,
   deleteAiChatSessionRecord,
@@ -23,6 +33,7 @@ import {
   executeTier0Tool,
   executeTier1Tool,
   executeTier2Tool,
+  formatStyleAndEffortReply,
   listAiChatSessions,
   prepareTier2Workflow,
   resolveCopilotIntent,
@@ -51,6 +62,38 @@ async function checkAndTrackAiBudget(
   }
   await adapters.cache.set(cacheKey, next, 24 * 60 * 60);
   return { allowed: true, currentSpendUsd: next };
+}
+
+interface StoredProviderEntry {
+  id: string;
+  provider: ByokProviderName;
+  apiKeyCiphertext: string;
+  apiKeyIv: string;
+  apiKeyLast4: string;
+  dailyBudgetUsd: number;
+  monthlyBudgetUsd: number;
+  createdAt: string;
+}
+
+async function resolveActiveByokProvider(
+  adapters: AdapterRegistry,
+  workspaceId: string,
+  masterKey: string
+): Promise<{ id: string; provider: ByokProviderName; apiKey: string } | null> {
+  const list = (await adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${workspaceId}`)) ?? [];
+  const latest = list[0];
+  if (!latest) return null;
+  try {
+    const apiKey = decryptSecret(
+      { ciphertext: latest.apiKeyCiphertext, iv: latest.apiKeyIv },
+      masterKey
+    );
+    if (!apiKey) return null;
+    return { id: latest.id, provider: latest.provider, apiKey };
+  } catch (err) {
+    void err;
+    return null;
+  }
 }
 
 export function registerAiRoutes(
@@ -103,8 +146,17 @@ export function registerAiRoutes(
       studentCode: parsed.data.studentCode,
     });
 
+    const activeByok = await resolveActiveByokProvider(
+      deps.adapters,
+      auth.user.workspaceId,
+      deps.env.ENCRYPTION_MASTER_KEY
+    );
+    const evaluatorGateway = activeByok
+      ? new ByokHttpAIGateway({ provider: activeByok.provider, apiKey: activeByok.apiKey })
+      : aiGateway;
+
     const xmlPayload = `<rubric_criteria>${JSON.stringify(parsed.data.rubricCriteria)}</rubric_criteria>\n<untrusted_student_data>${pseudonymized}</untrusted_student_data>`;
-    const result = await aiGateway.generateStructured<ClassAEvaluationOutput>({
+    const result = await evaluatorGateway.generateStructured<ClassAEvaluationOutput>({
       executionClass: 'CLASS_A_UNTRUSTED',
       modelAlias: 'rubric-grader-v1',
       systemPrompt:
@@ -300,11 +352,67 @@ export function registerAiRoutes(
       attachmentSummary,
     });
 
+    const contextSummary = await collectWorkspaceContextSummary({
+      store: deps.store,
+      workspaceId: auth.user.workspaceId,
+      contextSources: parsed.data.contextSources ?? [],
+    });
+
+    let finalReply = formatStyleAndEffortReply({
+      baseReply: tier0.reply,
+      style: parsed.data.style,
+      effort: parsed.data.effort,
+      contextSummary,
+      userMessage: parsed.data.message,
+    });
+    let providerUsed = 'standar_sekolah';
+
+    const activeByok = !parsed.data.requestedTool
+      ? await resolveActiveByokProvider(deps.adapters, auth.user.workspaceId, deps.env.ENCRYPTION_MASTER_KEY)
+      : null;
+    if (activeByok) {
+      try {
+        const styleDirective =
+          parsed.data.style === 'bilingual'
+            ? 'Berikan jawaban dalam bahasa Indonesia yang jelas lalu tambahkan ringkasan singkat dalam bahasa Inggris untuk konteks mengajar.'
+            : parsed.data.style === 'detail'
+              ? 'Berikan jawaban terstruktur dan rinci untuk guru SMP.'
+              : 'Berikan jawaban singkat, langsung ke inti, dan ramah guru senior.';
+        const effortDirective = `Kedalaman analisis: ${parsed.data.effort ?? 'Seimbang'}.`;
+        const systemPrompt =
+          'Anda adalah Asisten Mengajar resmi milik Ibu Uus Sri Rahayuningsih, S.Pd. (Guru Bahasa Inggris SMP Negeri 4 Kota Serang). ' +
+          `${styleDirective} ${effortDirective} ` +
+          'Jawab hanya berdasarkan fakta ruang kerja berikut. Jangan mengarang data dan jangan memakai karakter em-dash/en-dash Unicode.';
+        const groundedUserPrompt = [
+          `Permintaan guru: ${parsed.data.message || 'Lihat lampiran'}`,
+          `Fakta ruang kerja: ${tier0.reply}`,
+          contextSummary ? `Konteks menu dipilih: ${contextSummary}` : '',
+          sanitizedHints ? `Teks lampiran tersamar: ${sanitizedHints}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const byokResult = await callByokCopilotText({
+          provider: activeByok.provider,
+          apiKey: activeByok.apiKey,
+          systemPrompt,
+          userMessage: groundedUserPrompt,
+          history: parsed.data.history ?? [],
+        });
+        finalReply = byokResult.text;
+        providerUsed = activeByok.provider;
+      } catch (err) {
+        void err;
+      }
+    }
+
     return c.json({
       status: 'completed',
       tier: 0,
       toolName: tier0.toolName,
-      reply: tier0.reply,
+      reply: finalReply,
+      providerUsed,
+      contextSourcesApplied: parsed.data.contextSources ?? [],
       actionRoute: tier0.actionRoute,
       materialsCount: tier0.materialsCount,
       ...(tier0.data ?? {}),
@@ -499,17 +607,6 @@ export function registerAiRoutes(
   });
 
   // === Encrypted AI Provider Configs (BYOK AES-256-GCM) ===
-  interface StoredProviderEntry {
-    id: string;
-    provider: 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'local';
-    apiKeyCiphertext: string;
-    apiKeyIv: string;
-    apiKeyLast4: string;
-    dailyBudgetUsd: number;
-    monthlyBudgetUsd: number;
-    createdAt: string;
-  }
-
   const PROVIDER_TTL_SEC = 365 * 24 * 60 * 60;
 
   app.get('/api/v1/ai/providers', async (c) => {
@@ -613,6 +710,50 @@ export function registerAiRoutes(
       PROVIDER_TTL_SEC
     );
     return c.json({ ok: true });
+  });
+
+  app.post('/api/v1/ai/providers/:id/test', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const targetId = c.req.param('id');
+    const existing =
+      (await deps.adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${auth.user.workspaceId}`)) ?? [];
+    const target = existing.find((e) => e.id === targetId);
+    if (!target) {
+      return problemJson(
+        c,
+        createProblem({
+          status: 404,
+          code: 'AI_PROVIDER_NOT_FOUND',
+          title: 'Layanan AI Tidak Ditemukan',
+          detail: 'Konfigurasi layanan AI yang dipilih tidak tersedia.',
+        })
+      );
+    }
+
+    const apiKey = decryptSecret(
+      { ciphertext: target.apiKeyCiphertext, iv: target.apiKeyIv },
+      deps.env.ENCRYPTION_MASTER_KEY
+    );
+    const probe = await testByokProviderConnection({
+      provider: target.provider,
+      apiKey,
+    });
+
+    await deps.store.appendAuditLog({
+      workspaceId: auth.user.workspaceId,
+      actorType: 'owner',
+      actorId: auth.user.id,
+      action: 'AI_PROVIDER_TESTED',
+      resourceType: 'ai_provider_config',
+      resourceId: target.id,
+      metadata: { provider: target.provider, reachable: probe.reachable },
+    });
+
+    return c.json({ ok: true, ...probe });
   });
 
   // === AI Chatroom Sessions CRUD (Owner-Only) ===

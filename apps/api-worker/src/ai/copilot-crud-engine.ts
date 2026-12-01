@@ -4347,4 +4347,89 @@ export async function executeBatchWorkflowItems(params: {
   };
 }
 
+export type CopilotContextSourceKey = 'materials' | 'rpm' | 'grades' | 'students' | 'calendar';
+
+export async function collectWorkspaceContextSummary(params: {
+  store: WorkspaceStore;
+  workspaceId: string;
+  contextSources: CopilotContextSourceKey[];
+}): Promise<string> {
+  const { store, workspaceId, contextSources } = params;
+  if (!contextSources || contextSources.length === 0) return '';
+
+  const chunks: string[] = [];
+  for (const src of contextSources) {
+    if (src === 'materials') {
+      const mats = await store.listAccessibleMaterials({
+        workspaceId,
+        role: 'owner',
+        enrolledClassIds: [],
+      });
+      const titles = mats.slice(0, 5).map((m) => m.title).join(', ');
+      chunks.push(`Bahan Ajar (${mats.length} item${titles ? `: ${titles}` : ''})`);
+    } else if (src === 'rpm') {
+      const rpms = await store.listActiveRpms(workspaceId);
+      const titles = rpms.slice(0, 4).map((r) => `${r.title} (Kelas ${r.gradeLevel})`).join(', ');
+      chunks.push(`RPM aktif (${rpms.length} dokumen${titles ? `: ${titles}` : ''})`);
+    } else if (src === 'grades') {
+      const grades = await store.listGrades(workspaceId);
+      const pending = grades.filter((g) => g.status !== 'published').length;
+      chunks.push(`Daftar Nilai (${grades.length} entri, ${pending} menunggu konfirmasi/bagikan)`);
+    } else if (src === 'students') {
+      const [classes, students] = await Promise.all([
+        store.listActiveClasses(workspaceId),
+        store.listActiveStudents(workspaceId),
+      ]);
+      const classNames = classes.slice(0, 6).map((c) => c.name).join(', ');
+      chunks.push(
+        pseudonymizeStudentText(
+          `Siswa & Kelas (${classes.length} rombel${classNames ? `: ${classNames}` : ''}, ${students.length} siswa aktif)`,
+          {}
+        )
+      );
+    } else if (src === 'calendar') {
+      const cals = await store.listAcademicCalendars(workspaceId);
+      const labels = cals.slice(0, 3).map((c) => `${c.subject} Kelas ${c.gradeLevel} (${c.events.length} agenda)`).join(', ');
+      chunks.push(`Kalender Akademik (${cals.length} jadwal${labels ? `: ${labels}` : ''})`);
+    }
+  }
+
+  return sanitizeCopilotMarkdown(chunks.join(' | ').replace(/[\u2013\u2014]/g, '-'));
+}
+
+export function formatStyleAndEffortReply(params: {
+  baseReply: string;
+  style?: 'ringkas' | 'detail' | 'bilingual';
+  effort?: 'Singkat' | 'Seimbang' | 'Mendalam';
+  contextSummary?: string;
+  userMessage?: string;
+}): string {
+  const parts: string[] = [];
+  let primary = params.baseReply.trim().replace(/[\u2013\u2014]/g, '-');
+  if (params.effort === 'Singkat' && primary.length > 260) {
+    const firstSentence = primary.split(/(?<=[.!?])\s+/)[0] ?? primary;
+    primary = firstSentence.slice(0, 260);
+  }
+  parts.push(primary);
+
+  if (params.contextSummary) {
+    parts.push(`Konteks terlampir: ${params.contextSummary}.`);
+  }
+
+  if (params.style === 'detail' || params.effort === 'Mendalam') {
+    const topicHint = params.userMessage ? ` untuk "${params.userMessage.slice(0, 60)}"` : '';
+    parts.push(
+      `Langkah lanjutan yang disarankan${topicHint}: periksa kesesuaian tujuan pembelajaran Fase D, pastikan kelas sasaran tepat, dan simpan atau ekspor bila sudah siap.`
+    );
+  }
+
+  if (params.style === 'bilingual') {
+    parts.push(
+      'English Note: This response combines your active workspace records (materials, RPM, and schedule) for Grade 7-9 English teaching preparation.'
+    );
+  }
+
+  return sanitizeCopilotMarkdown(parts.join('\n\n'));
+}
+
 export { pseudonymizeStudentText };

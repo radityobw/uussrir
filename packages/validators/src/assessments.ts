@@ -269,6 +269,23 @@ export const AiCopilotChatSchema = z
     requestedTool: z.string().trim().max(80).optional(),
     toolArgs: z.record(z.unknown()).optional(),
     activeRoute: z.string().trim().max(120).optional(),
+    style: z.enum(['ringkas', 'detail', 'bilingual']).optional(),
+    effort: z.enum(['Singkat', 'Seimbang', 'Mendalam']).optional(),
+    contextSources: z
+      .array(z.enum(['materials', 'rpm', 'grades', 'students', 'calendar']))
+      .max(5)
+      .optional()
+      .default([]),
+    history: z
+      .array(
+        z.object({
+          role: z.enum(['user', 'assistant']),
+          text: z.string().trim().max(1500),
+        })
+      )
+      .max(8)
+      .optional()
+      .default([]),
     attachments: z.array(AiChatAttachmentSchema).max(5).optional().default([]),
   })
   .refine((d) => d.message.length > 0 || d.attachments.length > 0, {

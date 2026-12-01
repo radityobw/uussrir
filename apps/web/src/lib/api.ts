@@ -1799,6 +1799,10 @@ export async function chatAiCopilotApi(
     requestedTool?: string;
     toolArgs?: Record<string, unknown>;
     activeRoute?: string;
+    style?: 'ringkas' | 'detail' | 'bilingual';
+    effort?: 'Singkat' | 'Seimbang' | 'Mendalam';
+    contextSources?: Array<'materials' | 'rpm' | 'grades' | 'students' | 'calendar'>;
+    history?: Array<{ role: 'user' | 'assistant'; text: string }>;
     attachments?: AiChatAttachmentInput[];
   },
   options?: { signal?: AbortSignal }
@@ -1807,6 +1811,8 @@ export async function chatAiCopilotApi(
   tier: number;
   toolName?: string;
   reply: string;
+  providerUsed?: string;
+  contextSourcesApplied?: string[];
   actionRoute?: string;
   mutatedModule?: string;
   impactSummary?: string;
@@ -2101,6 +2107,20 @@ export async function upsertAiProviderApi(payload: {
 
 export async function deleteAiProviderApi(id: string): Promise<{ ok: boolean }> {
   return apiFetch(`/api/v1/ai/providers/${id}`, { method: 'DELETE' });
+}
+
+export async function testAiProviderApi(id: string): Promise<{
+  ok: boolean;
+  reachable: boolean;
+  provider: string;
+  model: string;
+  statusCode?: number;
+  detail: string;
+}> {
+  return apiFetch(`/api/v1/ai/providers/${id}/test`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
 }
 
 // === Live Dashboard Summary & Owner 2-Step Verification ===

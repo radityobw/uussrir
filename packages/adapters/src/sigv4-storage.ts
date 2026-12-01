@@ -1,0 +1,252 @@
+import { createHash, createHmac } from 'node:crypto';
+import type { S3StorageAdapter } from './interfaces.js';
+
+function sha256Hex(input: string | Uint8Array): string {
+  return createHash('sha256').update(input).digest('hex');
+}
+
+function hmacSha256(key: string | Buffer, data: string): Buffer {
+  return createHmac('sha256', key).update(data, 'utf8').digest();
+}
+
+function rfc3986Encode(input: string): string {
+  return encodeURIComponent(input).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+function formatAmzDates(date: Date): { amzDate: string; shortDate: string } {
+  const iso = date.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  return {
+    amzDate: iso,
+    shortDate: iso.slice(0, 8),
+  };
+}
+
+function deriveSigningKey(secretAccessKey: string, shortDate: string, region: string, service: string): Buffer {
+  const kDate = hmacSha256(`AWS4${secretAccessKey}`, shortDate);
+  const kRegion = hmacSha256(kDate, region);
+  const kService = hmacSha256(kRegion, service);
+  return hmacSha256(kService, 'aws4_request');
+}
+
+function buildCanonicalQuery(params: Array<[string, string]>): string {
+  return [...params]
+    .sort(([ka, va], [kb, vb]) => (ka === kb ? va.localeCompare(vb) : ka.localeCompare(kb)))
+    .map(([k, v]) => `${rfc3986Encode(k)}=${rfc3986Encode(v)}`)
+    .join('&');
+}
+
+export interface SigV4S3StorageConfig {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle: boolean;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Lightweight AWS SigV4 S3/R2 storage adapter built on standard Web fetch and
+ * node:crypto (Worker nodejs_compat safe), avoiding heavy vendor SDK bundles.
+ */
+export class SigV4S3StorageAdapter implements S3StorageAdapter {
+  private readonly endpointUrl: URL;
+  private readonly region: string;
+  private readonly bucket: string;
+  private readonly accessKeyId: string;
+  private readonly secretAccessKey: string;
+  private readonly forcePathStyle: boolean;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(config: SigV4S3StorageConfig) {
+    this.endpointUrl = new URL(config.endpoint.trim());
+    this.region = config.region.trim() || 'auto';
+    this.bucket = config.bucket.trim();
+    this.accessKeyId = config.accessKeyId;
+    this.secretAccessKey = config.secretAccessKey;
+    this.forcePathStyle = config.forcePathStyle;
+    this.fetchImpl = config.fetchImpl ?? ((input, init) => fetch(input, init));
+  }
+
+  private resolveTarget(key: string): { host: string; baseOrigin: string; canonicalPath: string } {
+    const cleanKey = key.replace(/^\/+/, '');
+    const encodedKey = cleanKey.split('/').map(rfc3986Encode).join('/');
+    const basePath = this.endpointUrl.pathname.replace(/\/+$/, '');
+    if (this.forcePathStyle) {
+      return {
+        host: this.endpointUrl.host,
+        baseOrigin: `${this.endpointUrl.protocol}//${this.endpointUrl.host}`,
+        canonicalPath: `${basePath}/${rfc3986Encode(this.bucket)}/${encodedKey}`,
+      };
+    }
+    const host = `${this.bucket}.${this.endpointUrl.host}`;
+    return {
+      host,
+      baseOrigin: `${this.endpointUrl.protocol}//${host}`,
+      canonicalPath: `${basePath}/${encodedKey}`,
+    };
+  }
+
+  private buildPresignedUrl(params: {
+    method: 'PUT' | 'GET';
+    key: string;
+    expiresInSec: number;
+    extraQuery?: Array<[string, string]>;
+  }): string {
+    const now = new Date();
+    const { amzDate, shortDate } = formatAmzDates(now);
+    const { host, baseOrigin, canonicalPath } = this.resolveTarget(params.key);
+    const expires = Math.min(604800, Math.max(1, Math.floor(params.expiresInSec)));
+    const scope = `${shortDate}/${this.region}/s3/aws4_request`;
+
+    const queryPairs: Array<[string, string]> = [
+      ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+      ['X-Amz-Credential', `${this.accessKeyId}/${scope}`],
+      ['X-Amz-Date', amzDate],
+      ['X-Amz-Expires', String(expires)],
+      ['X-Amz-SignedHeaders', 'host'],
+      ...(params.extraQuery ?? []),
+    ];
+
+    const canonicalQuery = buildCanonicalQuery(queryPairs);
+    const canonicalRequest = [
+      params.method,
+      canonicalPath,
+      canonicalQuery,
+      `host:${host}\n`,
+      'host',
+      'UNSIGNED-PAYLOAD',
+    ].join('\n');
+
+    const stringToSign = [
+      'AWS4-HMAC-SHA256',
+      amzDate,
+      scope,
+      sha256Hex(canonicalRequest),
+    ].join('\n');
+
+    const signingKey = deriveSigningKey(this.secretAccessKey, shortDate, this.region, 's3');
+    const signature = createHmac('sha256', signingKey).update(stringToSign, 'utf8').digest('hex');
+
+    return `${baseOrigin}${canonicalPath}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+  }
+
+  private async signedFetch(
+    method: 'HEAD' | 'GET' | 'DELETE',
+    key: string,
+    extraHeaders: Record<string, string> = {}
+  ): Promise<Response> {
+    const now = new Date();
+    const { amzDate, shortDate } = formatAmzDates(now);
+    const { host, baseOrigin, canonicalPath } = this.resolveTarget(key);
+    const payloadHash = sha256Hex('');
+    const scope = `${shortDate}/${this.region}/s3/aws4_request`;
+
+    const headerMap: Record<string, string> = {
+      host,
+      'x-amz-content-sha256': payloadHash,
+      'x-amz-date': amzDate,
+    };
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      headerMap[k.toLowerCase()] = v.trim();
+    }
+
+    const sortedKeys = Object.keys(headerMap).sort();
+    const canonicalHeaders = sortedKeys.map((k) => `${k}:${headerMap[k]}\n`).join('');
+    const signedHeaders = sortedKeys.join(';');
+
+    const canonicalRequest = [
+      method,
+      canonicalPath,
+      '',
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
+    ].join('\n');
+
+    const stringToSign = [
+      'AWS4-HMAC-SHA256',
+      amzDate,
+      scope,
+      sha256Hex(canonicalRequest),
+    ].join('\n');
+
+    const signingKey = deriveSigningKey(this.secretAccessKey, shortDate, this.region, 's3');
+    const signature = createHmac('sha256', signingKey).update(stringToSign, 'utf8').digest('hex');
+
+    const reqHeaders: Record<string, string> = {
+      ...headerMap,
+      Authorization: `AWS4-HMAC-SHA256 Credential=${this.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    };
+    delete reqHeaders.host;
+
+    return this.fetchImpl(`${baseOrigin}${canonicalPath}`, {
+      method,
+      headers: reqHeaders,
+    });
+  }
+
+  async createPresignedPutUrl(params: {
+    key: string;
+    contentType: string;
+    maxBytes: number;
+    expiresInSec: number;
+  }): Promise<string> {
+    void params.contentType;
+    void params.maxBytes;
+    return this.buildPresignedUrl({
+      method: 'PUT',
+      key: params.key,
+      expiresInSec: params.expiresInSec,
+    });
+  }
+
+  async createPresignedGetUrl(params: {
+    key: string;
+    filename: string;
+    disposition: 'inline' | 'attachment';
+    expiresInSec: number;
+  }): Promise<string> {
+    const safeName = params.filename.replace(/["\r\n]/g, '_');
+    return this.buildPresignedUrl({
+      method: 'GET',
+      key: params.key,
+      expiresInSec: params.expiresInSec,
+      extraQuery: [['response-content-disposition', `${params.disposition}; filename="${safeName}"`]],
+    });
+  }
+
+  async headObject(key: string): Promise<{ sizeBytes: number; contentType?: string } | null> {
+    try {
+      const res = await this.signedFetch('HEAD', key);
+      if (!res.ok) return null;
+      const lenRaw = res.headers.get('content-length');
+      const sizeBytes = lenRaw ? Number(lenRaw) : 0;
+      return {
+        sizeBytes: Number.isFinite(sizeBytes) ? sizeBytes : 0,
+        contentType: res.headers.get('content-type') ?? undefined,
+      };
+    } catch (err) {
+      void err;
+      return null;
+    }
+  }
+
+  async getObjectRange(key: string, startByte: number, endByte: number): Promise<Uint8Array | null> {
+    try {
+      const res = await this.signedFetch('GET', key, {
+        range: `bytes=${Math.max(0, startByte)}-${Math.max(0, endByte)}`,
+      });
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      return new Uint8Array(buf);
+    } catch (err) {
+      void err;
+      return null;
+    }
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    await this.signedFetch('DELETE', key);
+  }
+}
