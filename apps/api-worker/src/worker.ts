@@ -2,6 +2,9 @@ import { createWorkerAdapters } from '@uussrir/adapters/worker';
 import { parseEnv } from '@uussrir/validators';
 import { createApp } from './app.js';
 import { createSeededDemoStore } from './store/seed-demo.js';
+import { createStoreBackedCacheAdapter } from './store/store-cache.js';
+import type { WorkspaceStore } from './store/types.js';
+import { runScheduledMaintenanceSweep } from './workers/maintenance.js';
 
 export interface StaticAssetsFetcher {
   fetch(input: Request | string | URL, init?: RequestInit): Promise<Response>;
@@ -10,6 +13,11 @@ export interface StaticAssetsFetcher {
 export interface WorkerExecutionContext {
   waitUntil?(promise: Promise<unknown>): void;
   passThroughOnException?(): void;
+}
+
+export interface WorkerScheduledController {
+  cron: string;
+  scheduledTime: number;
 }
 
 export interface HyperdriveBindingLike {
@@ -75,7 +83,12 @@ export function extractStringEnv(rawEnv: WorkerEnv, requestOrigin: string): Reco
   return stringEnv;
 }
 
-let cachedMemoryRuntime: Promise<{ app: ReturnType<typeof createApp>; signature: string }> | null = null;
+let cachedMemoryRuntime: Promise<{
+  app: ReturnType<typeof createApp>;
+  adapters: ReturnType<typeof createWorkerAdapters>;
+  store: WorkspaceStore;
+  signature: string;
+}> | null = null;
 let cachedSignature = '';
 
 export function resetWorkerCacheForTests(): void {
@@ -83,10 +96,10 @@ export function resetWorkerCacheForTests(): void {
   cachedSignature = '';
 }
 
-async function getMemoryApp(rawEnv: WorkerEnv, requestOrigin: string): Promise<ReturnType<typeof createApp>> {
+async function getMemoryRuntime(rawEnv: WorkerEnv, requestOrigin: string) {
   const stringEnv = extractStringEnv(rawEnv, requestOrigin);
   const env = parseEnv(stringEnv);
-  const signature = `${env.APP_BASE_URL}|${env.PUBLIC_PORTFOLIO_URL}|${env.ASSET_PUBLIC_BASE_URL}|${env.STORE_DRIVER}|${env.AUTH_SECRET}`;
+  const signature = `${env.APP_BASE_URL}|${env.PUBLIC_PORTFOLIO_URL}|${env.ASSET_PUBLIC_BASE_URL}|${env.STORE_DRIVER}|${env.CACHE_DRIVER}|${env.CAPTCHA_DRIVER}|${env.AUTH_SECRET}`;
 
   if (!cachedMemoryRuntime || cachedSignature !== signature) {
     cachedSignature = signature;
@@ -101,13 +114,14 @@ async function getMemoryApp(rawEnv: WorkerEnv, requestOrigin: string): Promise<R
       });
       return {
         signature,
+        adapters,
+        store,
         app: createApp({ env, adapters, store }),
       };
     })();
   }
 
-  const runtime = await cachedMemoryRuntime;
-  return runtime.app;
+  return cachedMemoryRuntime;
 }
 
 function isWorkerApiPath(pathname: string): boolean {
@@ -169,6 +183,9 @@ export function createWorkerFetchHandler() {
         const adapters = createWorkerAdapters(env);
         const { createPostgresWorkspaceStore } = await import('./store/postgres-store.js');
         const store = createPostgresWorkspaceStore(env.DATABASE_URL, { workerMode: true });
+        if (env.CACHE_DRIVER === 'postgres') {
+          adapters.cache = createStoreBackedCacheAdapter(store, adapters.cache);
+        }
         try {
           const app = createApp({ env, adapters, store });
           return await app.fetch(request);
@@ -184,8 +201,54 @@ export function createWorkerFetchHandler() {
         }
       }
 
-      const app = await getMemoryApp(rawEnv, url.origin);
-      return app.fetch(request);
+      const runtime = await getMemoryRuntime(rawEnv, url.origin);
+      return runtime.app.fetch(request);
+    },
+
+    async scheduled(
+      controller: WorkerScheduledController,
+      rawEnv: WorkerEnv = {},
+      ctx?: WorkerExecutionContext
+    ): Promise<void> {
+      const stringEnv = extractStringEnv(rawEnv, 'https://app.uussrir.my.id');
+      const env = parseEnv(stringEnv);
+
+      if (env.STORE_DRIVER === 'postgres' && env.DATABASE_URL && !env.DATABASE_URL.startsWith('memory://')) {
+        const adapters = createWorkerAdapters(env);
+        const { createPostgresWorkspaceStore } = await import('./store/postgres-store.js');
+        const store = createPostgresWorkspaceStore(env.DATABASE_URL, { workerMode: true });
+        if (env.CACHE_DRIVER === 'postgres') {
+          adapters.cache = createStoreBackedCacheAdapter(store, adapters.cache);
+        }
+        try {
+          await runScheduledMaintenanceSweep({
+            store,
+            adapters,
+            cron: controller.cron,
+            triggerSource: 'cron',
+            actorId: null,
+          });
+        } finally {
+          const closePromise = store.close?.();
+          if (closePromise) {
+            if (ctx?.waitUntil) {
+              ctx.waitUntil(closePromise);
+            } else {
+              await closePromise;
+            }
+          }
+        }
+        return;
+      }
+
+      const runtime = await getMemoryRuntime(rawEnv, env.APP_BASE_URL);
+      await runScheduledMaintenanceSweep({
+        store: runtime.store,
+        adapters: runtime.adapters,
+        cron: controller.cron,
+        triggerSource: 'cron',
+        actorId: null,
+      });
     },
   };
 }

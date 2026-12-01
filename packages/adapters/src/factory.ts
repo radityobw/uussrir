@@ -1,11 +1,23 @@
 import type { AppEnv } from '@uussrir/validators';
 import { IoRedisCacheAdapter, MemoryCacheAdapter } from './cache.js';
-import { AltchaCaptchaAdapter, DisabledCaptchaAdapter, TurnstileCaptchaAdapter } from './captcha.js';
+import {
+  AltchaCaptchaAdapter,
+  createAltchaChallenge,
+  DisabledCaptchaAdapter,
+  solveAltchaChallengeForTests,
+  TurnstileCaptchaAdapter,
+  type AltchaChallengePayload,
+} from './captcha.js';
 import { CloudflareEdgeCacheAdapter, NoopEdgeCacheAdapter } from './edge-cache.js';
 import { MemoryEmailAdapter, ResendEmailAdapter, SmtpEmailAdapter } from './email.js';
 import { LocalHashEmbeddingAdapter, OpenAICompatibleEmbeddingAdapter } from './embeddings.js';
 import { SafeRuleBasedAIGateway } from './ai-gateway.js';
-import { LocalDeterministicOCRAdapter, LocalDeterministicSTTAdapter } from './multimodal.js';
+import {
+  ByokHttpOCRAdapter,
+  ByokHttpSTTAdapter,
+  LocalDeterministicOCRAdapter,
+  LocalDeterministicSTTAdapter,
+} from './multimodal.js';
 import type {
   AIGateway,
   CacheAdapter,
@@ -20,6 +32,14 @@ import type {
 } from './interfaces.js';
 import { MemoryJobQueueAdapter, QStashJobQueueAdapter } from './queue.js';
 import { AwsS3StorageAdapter, MemoryS3StorageAdapter } from './storage.js';
+
+export type { AltchaChallengePayload };
+export {
+  ByokHttpOCRAdapter,
+  ByokHttpSTTAdapter,
+  createAltchaChallenge,
+  solveAltchaChallengeForTests,
+};
 
 export interface AdapterRegistry {
   cache: CacheAdapter;
@@ -61,11 +81,19 @@ export function createAdapters(env: AppEnv): AdapterRegistry {
         })
       : new MemoryS3StorageAdapter(env.ASSET_PUBLIC_BASE_URL, env.AUTH_SECRET);
 
+  const expectedHostnames = (env.CAPTCHA_EXPECTED_HOSTNAMES ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const captcha: CaptchaAdapter =
     env.CAPTCHA_DRIVER === 'turnstile'
-      ? new TurnstileCaptchaAdapter(env.CAPTCHA_SECRET_KEY)
+      ? new TurnstileCaptchaAdapter(
+          env.CAPTCHA_SECRET_KEY,
+          expectedHostnames.length > 0 ? { expectedHostnames } : undefined
+        )
       : env.CAPTCHA_DRIVER === 'altcha'
-        ? new AltchaCaptchaAdapter()
+        ? new AltchaCaptchaAdapter(env.AUTH_SECRET)
         : new DisabledCaptchaAdapter();
 
   const edgeCache: EdgeCacheAdapter =

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { TabTransition } from './components/MotionMicro';
 import { WarmTooltip } from './components/WorkspaceMicro';
+import { HumanCheckWidget } from './components/HumanCheckWidget';
 import {
   Bell,
   BookOpen,
@@ -653,6 +654,9 @@ export default function App() {
   });
   const [studentName, setStudentName] = useState('');
   const [joinNotice, setJoinNotice] = useState<string | null>(null);
+  const [joinCaptchaToken, setJoinCaptchaToken] = useState('');
+  const [joinCaptchaRequired, setJoinCaptchaRequired] = useState(false);
+  const [joinCaptchaResetSignal, setJoinCaptchaResetSignal] = useState(0);
   const [activeExam, setActiveExam] = useState<{
     attemptId: string;
     participantToken?: string;
@@ -897,11 +901,17 @@ export default function App() {
       setJoinNotice('PIN ruang harus terdiri dari 6 angka yang tampil di layar depan kelas.');
       return;
     }
+    if (joinCaptchaRequired && !joinCaptchaToken && !authUser) {
+      setJoinNotice('Selesaikan verifikasi keamanan sebelum masuk ruang live.');
+      return;
+    }
     try {
-      const joined = await joinLiveSessionApi({
+      const joinPayload: Parameters<typeof joinLiveSessionApi>[0] & { captchaToken?: string } = {
         roomPin: clean,
         ...(studentName.trim().length >= 2 ? { guestName: studentName.trim() } : {}),
-      });
+        ...(joinCaptchaToken ? { captchaToken: joinCaptchaToken } : {}),
+      };
+      const joined = await joinLiveSessionApi(joinPayload);
       setActiveExam({
         attemptId: joined.attempt.id,
         participantToken: joined.participantToken,
@@ -913,6 +923,7 @@ export default function App() {
       window.history.pushState({}, '', `/exam/${joined.attempt.id}`);
       setRoute('/exam/:attemptId');
     } catch (err) {
+      setJoinCaptchaResetSignal((n) => n + 1);
       if (err instanceof ApiProblemError) {
         setJoinNotice(err.message);
         return;
@@ -961,7 +972,7 @@ export default function App() {
   if (route === '/join') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAF8F5] px-4 py-10">
-        <div className="tab-pane-enter w-full max-w-md rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
+        <div className="tab-pane-enter w-full max-w-md min-w-0 rounded-3xl border border-[#E2D9C8] bg-[#FFFFFF] p-7 shadow-sm">
           <div className="flex items-center gap-3">
             <img src="/assets/uussrir-logo-blender.svg" alt="Logo" className="h-10 w-10 object-contain" />
             <div>
@@ -1000,6 +1011,15 @@ export default function App() {
                 className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#C4B7A0] bg-[#FFFFFF] px-3.5 py-2.5 text-base sm:text-sm focus:border-[#0D3B66] focus:outline-none"
               />
             </div>
+
+            {!authUser && (
+              <HumanCheckWidget
+                action="live_join"
+                resetSignal={joinCaptchaResetSignal}
+                onTokenChange={setJoinCaptchaToken}
+                onRequiredChange={setJoinCaptchaRequired}
+              />
+            )}
 
             {joinNotice && (
               <div className="rounded-xl border border-[#C79A3A]/50 bg-[#FEF6E2] px-3.5 py-2.5 text-xs font-medium text-[#7A5A12]">

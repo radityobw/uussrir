@@ -12,6 +12,7 @@ export const CreateOcrGradingJobSchema = z.object({
   studentId: z.string().uuid().optional(),
   gradeItemId: z.string().uuid().optional(),
   privacyMaskEnabled: z.boolean().default(true),
+  headerVisuallyMasked: z.boolean().default(false),
   cropBox: OcrCropBoxSchema.default({ topPct: 0, heightPct: 18 }),
   rawExtractedHint: z.string().max(20000).optional(),
   headerPiiValues: z
@@ -49,6 +50,30 @@ export function computeMultimodalRetentionExpiry(finalizedAt = new Date(), reten
 }
 
 /**
+ * Redacts student header identity lines, phone numbers, and explicit student tokens
+ * from OCR text or pre-extracted hints (UU PDP Pasal 56).
+ */
+export function redactOcrPiiText(
+  rawText: string,
+  headerPiiValues?: { studentName?: string; studentCode?: string }
+): string {
+  let sanitized = rawText
+    .replace(/^\s*(?:nama|name|nis|nisn|kelas|class)\s*[:=].*$/gim, '[HEADER_PII_MASKED]')
+    .replace(/(?:08|\+62)\d{7,12}/g, '[PHONE_REDACTED]');
+
+  const replaceToken = (val?: string) => {
+    const clean = val?.trim();
+    if (!clean || clean.length < 3) return;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    sanitized = sanitized.replace(new RegExp(escaped, 'gi'), '[HEADER_PII_MASKED]');
+  };
+  replaceToken(headerPiiValues?.studentName);
+  replaceToken(headerPiiValues?.studentCode);
+
+  return sanitized.trim();
+}
+
+/**
  * Redacts/crops header identity region before sending sheet images or text hints
  * to external OCR providers (UU PDP Pasal 56 & PRD 9.3).
  */
@@ -57,6 +82,7 @@ export function applyOcrPiiHeaderMask(params: {
   rawText?: string;
   cropBox: { topPct: number; heightPct: number };
   privacyMaskEnabled: boolean;
+  headerVisuallyMasked?: boolean;
   headerPiiValues?: { studentName?: string; studentCode?: string };
 }): {
   maskedBytes: Uint8Array;
@@ -76,6 +102,17 @@ export function applyOcrPiiHeaderMask(params: {
     };
   }
 
+  const sanitizedText = redactOcrPiiText(rawText, params.headerPiiValues);
+
+  if (params.headerVisuallyMasked) {
+    return {
+      maskedBytes: bytesCopy,
+      sanitizedText,
+      piiMasked: true,
+      maskedByteRange: [0, 0],
+    };
+  }
+
   // Keep magic signature header intact (first 16 bytes) and zero out cropped header data slice
   const headerPreserve = Math.min(16, bytesCopy.length);
   const span = Math.max(0, bytesCopy.length - headerPreserve);
@@ -88,23 +125,9 @@ export function applyOcrPiiHeaderMask(params: {
     bytesCopy[i] = 0x00;
   }
 
-  // Mask student name / NIS lines in pre-extracted hint text
-  let sanitized = rawText
-    .replace(/^\s*(?:nama|name|nis|nisn|kelas|class)\s*[:=].*$/gim, '[HEADER_PII_MASKED]')
-    .replace(/(?:08|\+62)\d{7,12}/g, '[PHONE_REDACTED]');
-
-  const replaceToken = (val?: string) => {
-    const clean = val?.trim();
-    if (!clean || clean.length < 3) return;
-    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    sanitized = sanitized.replace(new RegExp(escaped, 'gi'), '[HEADER_PII_MASKED]');
-  };
-  replaceToken(params.headerPiiValues?.studentName);
-  replaceToken(params.headerPiiValues?.studentCode);
-
   return {
     maskedBytes: bytesCopy,
-    sanitizedText: sanitized.trim(),
+    sanitizedText,
     piiMasked: true,
     maskedByteRange: [start, end],
   };

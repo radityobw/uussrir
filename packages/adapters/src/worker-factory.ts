@@ -5,14 +5,26 @@ import {
   callByokCopilotText,
   testByokProviderConnection,
 } from './byok-ai-gateway.js';
-import { AltchaCaptchaAdapter, DisabledCaptchaAdapter, TurnstileCaptchaAdapter } from './captcha.js';
+import {
+  AltchaCaptchaAdapter,
+  createAltchaChallenge,
+  DisabledCaptchaAdapter,
+  solveAltchaChallengeForTests,
+  TurnstileCaptchaAdapter,
+  type AltchaChallengePayload,
+} from './captcha.js';
 import { CloudflareEdgeCacheAdapter, NoopEdgeCacheAdapter } from './edge-cache.js';
 import { LocalHashEmbeddingAdapter, OpenAICompatibleEmbeddingAdapter } from './embeddings.js';
 import type { AdapterRegistry } from './factory.js';
 import { MemoryEmailAdapter, ResendEmailAdapter } from './http-email.js';
 import { MemoryCacheAdapter } from './memory-cache.js';
 import { MemoryS3StorageAdapter } from './memory-storage.js';
-import { LocalDeterministicOCRAdapter, LocalDeterministicSTTAdapter } from './multimodal.js';
+import {
+  ByokHttpOCRAdapter,
+  ByokHttpSTTAdapter,
+  LocalDeterministicOCRAdapter,
+  LocalDeterministicSTTAdapter,
+} from './multimodal.js';
 import { MemoryJobQueueAdapter, QStashJobQueueAdapter } from './queue.js';
 import { SigV4S3StorageAdapter } from './sigv4-storage.js';
 import type {
@@ -28,6 +40,7 @@ import type {
   STTAdapter,
 } from './interfaces.js';
 
+export type { AltchaChallengePayload };
 export type {
   ByokCopilotMessage,
   ByokProviderName,
@@ -55,8 +68,11 @@ export type {
 export {
   AltchaCaptchaAdapter,
   ByokHttpAIGateway,
+  ByokHttpOCRAdapter,
+  ByokHttpSTTAdapter,
   callByokCopilotText,
   CloudflareEdgeCacheAdapter,
+  createAltchaChallenge,
   DisabledCaptchaAdapter,
   LocalDeterministicOCRAdapter,
   LocalDeterministicSTTAdapter,
@@ -71,6 +87,7 @@ export {
   ResendEmailAdapter,
   SafeRuleBasedAIGateway,
   SigV4S3StorageAdapter,
+  solveAltchaChallengeForTests,
   testByokProviderConnection,
   TurnstileCaptchaAdapter,
 };
@@ -112,11 +129,19 @@ export function createWorkerAdapters(env: AppEnv): AdapterRegistry {
         })
       : new MemoryS3StorageAdapter(env.ASSET_PUBLIC_BASE_URL, env.AUTH_SECRET);
 
+  const expectedHostnames = (env.CAPTCHA_EXPECTED_HOSTNAMES ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const captcha: CaptchaAdapter =
     env.CAPTCHA_DRIVER === 'turnstile'
-      ? new TurnstileCaptchaAdapter(env.CAPTCHA_SECRET_KEY)
+      ? new TurnstileCaptchaAdapter(
+          env.CAPTCHA_SECRET_KEY,
+          expectedHostnames.length > 0 ? { expectedHostnames } : undefined
+        )
       : env.CAPTCHA_DRIVER === 'altcha'
-        ? new AltchaCaptchaAdapter()
+        ? new AltchaCaptchaAdapter(env.AUTH_SECRET)
         : new DisabledCaptchaAdapter();
 
   const edgeCache: EdgeCacheAdapter =

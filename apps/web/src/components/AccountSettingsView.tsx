@@ -15,14 +15,18 @@ import {
 import { TabTransition } from './MotionMicro';
 import {
   changePasswordApi,
+  createBackupSnapshotApi,
   deleteAiProviderApi,
   getAuthMeApi,
   getSyncStatusApi,
   getSystemRuntimeStatusApi,
+  getWorkspaceReadinessApi,
   listAiProvidersApi,
   listAuditLogsApi,
+  listSystemBackupsApi,
   logoutOtherSessionsApi,
   pushOfflineSyncApi,
+  runSystemMaintenanceApi,
   setupMfaApi,
   testAiProviderApi,
   testStorageConnectionApi,
@@ -32,7 +36,9 @@ import {
   type AuditLogItemDto,
   type SyncConflictDto,
   type SyncRecordSnapshotDto,
+  type SystemBackupRunDto,
   type SystemRuntimeStatusDto,
+  type WorkspaceReadinessDto,
 } from '../lib/api';
 import {
   listOfflineDrafts,
@@ -213,6 +219,10 @@ export function translateAuditAction(action: string): string {
       return 'Menguji koneksi layanan AI pribadi';
     case 'STORAGE_CONNECTION_TESTED':
       return 'Menguji koneksi penyimpanan berkas awan';
+    case 'MAINTENANCE_RETENTION_SWEEP_RUN':
+      return 'Menjalankan pembersihan berkas kedaluwarsa sesuai privasi';
+    case 'WORKSPACE_BACKUP_CREATED':
+      return 'Menyimpan salinan cadangan data ruang kerja';
     default:
       return 'Aktivitas keamanan ruang kerja';
   }
@@ -260,19 +270,25 @@ export function AccountSettingsView() {
   const [activeTab, setActiveTab] = useState<'security' | 'offline' | 'ai_logs'>('security');
   const [auditLogs, setAuditLogs] = useState<AuditLogItemDto[]>([]);
   const [runtimeStatus, setRuntimeStatus] = useState<SystemRuntimeStatusDto | null>(null);
+  const [readiness, setReadiness] = useState<WorkspaceReadinessDto | null>(null);
+  const [backups, setBackups] = useState<SystemBackupRunDto[]>([]);
   const [testingStorage, setTestingStorage] = useState(false);
+  const [runningMaintenance, setRunningMaintenance] = useState(false);
+  const [creatingBackup, setCreatingBackup] = useState(false);
   const runtimeLabel = getRuntimeShellLabel(detectRuntimeShell());
 
   const refreshState = async () => {
     const local = await listOfflineDrafts();
     setDrafts(local);
     try {
-      const [status, providers, me, logs, sysStatus] = await Promise.all([
+      const [status, providers, me, logs, sysStatus, sysReadiness, sysBackups] = await Promise.all([
         getSyncStatusApi(),
         listAiProvidersApi().catch(() => []),
         getAuthMeApi().catch(() => null),
         listAuditLogsApi().catch(() => []),
         getSystemRuntimeStatusApi().catch(() => null),
+        getWorkspaceReadinessApi().catch(() => null),
+        listSystemBackupsApi().catch(() => []),
       ]);
       setServerRecords(status.records);
       setServerRevision(status.serverRevision);
@@ -280,6 +296,8 @@ export function AccountSettingsView() {
       if (me?.user) setTwoStepEnabled(me.user.mfaEnabled);
       setAuditLogs(logs);
       setRuntimeStatus(sysStatus);
+      setReadiness(sysReadiness);
+      setBackups(sysBackups);
       setOfflineMode(false);
     } catch {
       setAuditLogs([
@@ -500,6 +518,49 @@ export function AccountSettingsView() {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menguji koneksi penyimpanan berkas.');
     } finally {
       setTestingStorage(false);
+    }
+  };
+
+  const handleRunMaintenance = async () => {
+    setErrorMsg(null);
+    setNotice(null);
+    if (offlineMode) {
+      setNotice('Pembersihan berkas otomatis memerlukan koneksi ke server.');
+      return;
+    }
+    setRunningMaintenance(true);
+    try {
+      const res = await runSystemMaintenanceApi();
+      setNotice(
+        `Pembersihan selesai: ${res.summary.trashedPurgedCount} item Tempat Sampah kedaluwarsa dan ${res.summary.artifactsPurgedCount} berkas foto/suara lama dibersihkan.`
+      );
+      void refreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menjalankan pembersihan berkas otomatis.');
+    } finally {
+      setRunningMaintenance(false);
+    }
+  };
+
+  const handleCreateBackup = async () => {
+    setErrorMsg(null);
+    setNotice(null);
+    if (offlineMode) {
+      setNotice('Pembuatan cadangan data memerlukan koneksi ke server.');
+      return;
+    }
+    setCreatingBackup(true);
+    try {
+      const res = await createBackupSnapshotApi();
+      const checksumShort = res.backup.sha256Checksum ? res.backup.sha256Checksum.slice(0, 10) : '-';
+      setNotice(
+        `Cadangan data berhasil disimpan aman (${res.summary.materials} materi, ${res.summary.rpms} RPM, ${res.summary.students} siswa, kode periksa ${checksumShort}).`
+      );
+      void refreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan salinan cadangan data.');
+    } finally {
+      setCreatingBackup(false);
     }
   };
 
@@ -1096,6 +1157,22 @@ export function AccountSettingsView() {
             >
               {testingStorage ? 'Menguji...' : 'Uji Penyimpanan'}
             </button>
+            <button
+              type="button"
+              disabled={runningMaintenance}
+              onClick={() => void handleRunMaintenance()}
+              className="cursor-pointer rounded-lg border border-[#5F8F72]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#2B593F] hover:bg-[#EAF4EE] disabled:opacity-55"
+            >
+              {runningMaintenance ? 'Membersihkan...' : 'Jalankan Pembersihan'}
+            </button>
+            <button
+              type="button"
+              disabled={creatingBackup}
+              onClick={() => void handleCreateBackup()}
+              className="cursor-pointer rounded-lg bg-[#0D3B66] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#092B4C] disabled:opacity-55"
+            >
+              {creatingBackup ? 'Menyimpan...' : 'Cadangkan Data Sekarang'}
+            </button>
           </div>
         </div>
         <div className="mt-3 grid gap-3 @xl:grid-cols-3">
@@ -1132,7 +1209,7 @@ export function AccountSettingsView() {
             </div>
           </div>
           <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
-            <div className="text-[11px] font-semibold text-[#6E7A8A]">Layanan Asisten AI</div>
+            <div className="text-[11px] font-semibold text-[#6E7A8A]">Asisten AI &amp; Pindai Foto/Suara</div>
             <div className="mt-1">
               <span
                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
@@ -1147,11 +1224,122 @@ export function AccountSettingsView() {
               </span>
             </div>
           </div>
+          <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
+            <div className="text-[11px] font-semibold text-[#6E7A8A]">Proteksi Formulir &amp; Ruang Live</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  runtimeStatus?.captchaDriver && runtimeStatus.captchaDriver !== 'disabled'
+                    ? 'bg-[#EAF4EE] text-[#2B593F]'
+                    : 'bg-[#FEF6E2] text-[#7A5A12]'
+                }`}
+              >
+                {runtimeStatus?.captchaDriver && runtimeStatus.captchaDriver !== 'disabled'
+                  ? 'Verifikasi Keamanan Aktif'
+                  : 'Belum Diaktifkan'}
+              </span>
+            </div>
+          </div>
+          <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
+            <div className="text-[11px] font-semibold text-[#6E7A8A]">Pembersihan Otomatis (Privasi)</div>
+            <div className="mt-1">
+              <span className="inline-flex items-center rounded-full bg-[#EAF4EE] px-2.5 py-0.5 text-xs font-bold text-[#2B593F]">
+                {runtimeStatus?.maintenance?.cronLabel ?? 'Setiap hari pukul 02.00 WIB'}
+              </span>
+            </div>
+            {runtimeStatus?.maintenance?.lastRun && (
+              <p className="mt-1 text-[11px] text-[#4B586B]">
+                Terakhir: {new Date(runtimeStatus.maintenance.lastRun.ranAt).toLocaleString('id-ID')}
+              </p>
+            )}
+          </div>
+          <div className="min-w-0 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5">
+            <div className="text-[11px] font-semibold text-[#6E7A8A]">Cadangan Data Terakhir</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  backups.length > 0 || runtimeStatus?.latestBackup
+                    ? 'bg-[#EAF4EE] text-[#2B593F]'
+                    : 'bg-[#FEF6E2] text-[#7A5A12]'
+                }`}
+              >
+                {backups[0] || runtimeStatus?.latestBackup
+                  ? 'Tersimpan Aman'
+                  : 'Belum Ada Cadangan'}
+              </span>
+            </div>
+            {(backups[0] || runtimeStatus?.latestBackup) && (
+              <p className="mt-1 text-[11px] text-[#4B586B]">
+                {new Date((backups[0] ?? runtimeStatus!.latestBackup!).startedAt).toLocaleString('id-ID')}
+              </p>
+            )}
+          </div>
         </div>
         <p className="mt-3 text-xs leading-relaxed text-[#4B586B]">
           Mode pratinjau aman dipakai untuk latihan dan uji coba. Saat data kelas dan berkas siap disimpan jangka panjang, pengelola cukup menyambungkan ruang penyimpanan permanen dan layanan awan sekolah di pengaturan server.
         </p>
+
+        {backups.length > 0 && (
+          <div className="mt-4 border-t border-[#E2D9C8] pt-3">
+            <div className="text-xs font-bold text-[#0D3B66]">Riwayat Cadangan Data ({backups.length})</div>
+            <div className="mt-2 divide-y divide-[#F2EDE4] rounded-xl border border-[#E2D9C8] bg-[#FAF8F5]">
+              {backups.slice(0, 5).map((b) => (
+                <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold text-[#0D3B66]">{b.objectKey}</div>
+                    <div className="font-mono-code text-[11px] text-[#6E7A8A]">
+                      {b.sizeBytes ?? 0} byte | Kode: {b.sha256Checksum ? b.sha256Checksum.slice(0, 12) : '-'}
+                    </div>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#EAF4EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#2B593F]">
+                    {b.status === 'completed' ? 'Tersimpan' : b.status === 'failed' ? 'Gagal' : 'Proses'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
+
+      {readiness && (
+        <div className="rounded-2xl border border-[#E2D9C8] bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#0D3B66]">
+                Daftar Kesiapan Mengajar Harian
+              </h2>
+              <p className="mt-0.5 text-xs text-[#4B586B]">
+                Panduan singkat agar kelas, materi publik, rencana ajar, dan nilai siswa siap dipakai setiap hari.
+              </p>
+            </div>
+            <span className="inline-flex shrink-0 items-center rounded-full bg-[#EBF3FA] px-3 py-1 text-xs font-bold text-[#0D3B66]">
+              {readiness.completedCount} / {readiness.totalCount} Siap ({readiness.readinessPct}%)
+            </span>
+          </div>
+          <div className="mt-3 grid gap-2.5 @2xl:grid-cols-3">
+            {readiness.items.map((item) => (
+              <div
+                key={item.id}
+                className={`min-w-0 rounded-xl border p-3 ${
+                  item.done ? 'border-[#5F8F72]/35 bg-[#EAF4EE]/60' : 'border-[#E2D9C8] bg-[#FAF8F5]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0D3B66]">{item.title}</span>
+                  <span
+                    className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      item.done ? 'bg-[#5F8F72] text-white' : 'bg-[#FEF6E2] text-[#7A5A12]'
+                    }`}
+                  >
+                    {item.done ? 'Siap' : 'Perlu Dilengkapi'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#4B586B]">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-5 rounded-2xl border border-[#E2D9C8] bg-white p-6 @4xl:grid-cols-12">
         <form onSubmit={handleSaveAiProvider} className="min-w-0 space-y-3 @4xl:col-span-5">

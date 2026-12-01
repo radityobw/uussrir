@@ -237,8 +237,16 @@ function getFriendlyActionTitle(toolName: string): string {
       return 'Hapus sesi obrolan';
     case 'get_system_runtime_status':
       return 'Cek status penyimpanan dan sistem';
+    case 'get_maintenance_backup_status':
+      return 'Cek jadwal pembersihan dan cadangan data';
+    case 'get_workspace_launch_readiness':
+      return 'Cek daftar kesiapan mengajar harian';
     case 'test_storage_connection':
       return 'Uji koneksi penyimpanan berkas';
+    case 'run_maintenance_sweep':
+      return 'Jalankan pembersihan berkas otomatis';
+    case 'create_workspace_backup_snapshot':
+      return 'Buat cadangan data terenkripsi';
     case 'bulk_delete':
       return 'Pindahkan beberapa item ke Tempat Sampah';
     default:
@@ -335,6 +343,15 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
       { label: 'Buat sesi obrolan baru', prompt: 'Buat sesi obrolan baru Persiapan PTS Kelas 8' },
       { label: 'Lihat daftar sesi obrolan', prompt: 'Lihat daftar sesi obrolan' },
       { label: 'Ubah nama sesi obrolan', prompt: 'Ubah nama sesi obrolan jadi Catatan Mengajar Semester Genap' },
+    ],
+  },
+  {
+    group: 'Pengaturan & Sistem',
+    items: [
+      { label: 'Cek kesiapan mengajar harian', prompt: 'Cek daftar kesiapan mengajar harian' },
+      { label: 'Cek jadwal pembersihan & cadangan', prompt: 'Cek jadwal pembersihan dan status cadangan data' },
+      { label: 'Uji penyimpanan berkas awan', prompt: 'Uji koneksi penyimpanan berkas' },
+      { label: 'Buat cadangan data sekarang', prompt: 'Cadangkan data sekarang' },
     ],
   },
 ];

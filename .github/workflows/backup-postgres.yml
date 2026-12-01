@@ -1,0 +1,99 @@
+name: PostgreSQL Backup to R2
+
+on:
+  schedule:
+    - cron: '30 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Nightly Encrypted Backup
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check backup secrets
+        id: check-secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_ENCRYPTION_PASSPHRASE" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### PostgreSQL Backup Pending Secrets"
+              echo ""
+              echo "Secrets \`DATABASE_URL\` and \`BACKUP_ENCRYPTION_PASSPHRASE\` are not configured yet."
+              echo "Add these repository secrets to activate automated nightly backups to R2."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Backup secrets are pending; skipping backup cleanly."
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Install PostgreSQL client and AWS CLI
+        if: steps.check-secrets.outputs.configured == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client awscli
+
+      - name: Run encrypted backup and record backup_runs
+        if: steps.check-secrets.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET || 'uussrir-backups' }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT || '' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID || secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY || secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.BACKUP_S3_REGION || 'auto' }}
+        run: |
+          set -euo pipefail
+          LOG_FILE="$RUNNER_TEMP/backup-pg.log"
+          if ! bash infra/scripts/backup-pg.sh 2>&1 | tee "$LOG_FILE"; then
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v target_bucket="$BACKUP_S3_BUCKET" <<'SQL'
+          INSERT INTO backup_runs (target_bucket, object_key, sha256_checksum, size_bytes, status, completed_at)
+          VALUES (:'target_bucket', 'failed', '', 0, 'failed', NOW());
+          SQL
+            exit 1
+          fi
+
+          SHA_LINE="$(grep -E '^[0-9a-f]{64}[[:space:]]+' "$LOG_FILE" | tail -n 1 || true)"
+          SHA256="$(printf '%s\n' "$SHA_LINE" | awk '{print $1}')"
+          ENC_PATH="$(printf '%s\n' "$SHA_LINE" | awk '{print $2}')"
+          ENC_NAME="$(basename "${ENC_PATH:-uussrir-backup.dump.enc}")"
+          OBJECT_KEY="pg/${ENC_NAME}"
+
+          SIZE_BYTES=0
+          if [ -n "${BACKUP_S3_ENDPOINT:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+            SIZE_BYTES="$(aws --endpoint-url "$BACKUP_S3_ENDPOINT" s3api head-object \
+              --bucket "$BACKUP_S3_BUCKET" \
+              --key "$OBJECT_KEY" \
+              --query ContentLength \
+              --output text 2>/dev/null || echo 0)"
+          fi
+          case "$SIZE_BYTES" in
+            ''|*[!0-9]*) SIZE_BYTES=0 ;;
+          esac
+
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -v target_bucket="$BACKUP_S3_BUCKET" \
+            -v object_key="$OBJECT_KEY" \
+            -v sha256="${SHA256:-}" \
+            -v size_bytes="$SIZE_BYTES" <<'SQL'
+          INSERT INTO backup_runs (target_bucket, object_key, sha256_checksum, size_bytes, status, completed_at)
+          VALUES (:'target_bucket', :'object_key', :'sha256', :size_bytes, 'completed', NOW());
+          SQL
+
+          {
+            echo "### PostgreSQL Backup Completed"
+            echo ""
+            echo "- Object Key: \`${OBJECT_KEY}\`"
+            echo "- SHA-256: \`${SHA256:-unavailable}\`"
+            echo "- Size (bytes): \`${SIZE_BYTES}\`"
+            echo "- Status: \`completed\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Hono } from 'hono';
 import {
+  ByokHttpOCRAdapter,
+  ByokHttpSTTAdapter,
   LocalDeterministicOCRAdapter,
   LocalDeterministicSTTAdapter,
   type AdapterRegistry,
@@ -12,9 +14,12 @@ import {
   createProblem,
   CreateSttGradingJobSchema,
   FinalizeGradingJobSchema,
+  pseudonymizeStudentText,
+  redactOcrPiiText,
   UpdateTranscriptSchema,
   type AppEnv,
 } from '@uussrir/validators';
+import { checkAndTrackAiBudget, resolveActiveByokProvider } from '../ai/byok-provider.js';
 import type { WorkspaceStore } from '../store/types.js';
 import { executeJob } from '../workers/job-executor.js';
 import { problemJson, requireOwnerRole, requireSession } from './http.js';
@@ -87,13 +92,48 @@ export function registerMultimodalRoutes(
       cropBox: parsed.data.cropBox,
       privacyMaskEnabled: parsed.data.privacyMaskEnabled,
       headerPiiValues: parsed.data.headerPiiValues,
+      headerVisuallyMasked: parsed.data.headerVisuallyMasked,
     });
 
-    const ocrResult = await ocr.extractHandwriting({
+    const hasCustomOcr = Boolean(deps.adapters.ocr && !(deps.adapters.ocr instanceof LocalDeterministicOCRAdapter));
+    let activeOcr = ocr;
+    let engineMode: 'personal_ai' | 'school_default' = 'school_default';
+    if (!hasCustomOcr && file.mimeType.toLowerCase().startsWith('image/')) {
+      const activeProvider = await resolveActiveByokProvider(
+        deps.store,
+        deps.adapters,
+        auth.user.workspaceId,
+        deps.env.ENCRYPTION_MASTER_KEY
+      );
+      if (activeProvider) {
+        const budget = await checkAndTrackAiBudget(
+          deps.adapters,
+          auth.user.workspaceId,
+          deps.env.AI_DAILY_DEFAULT_BUDGET_USD,
+          0.015
+        );
+        if (budget.allowed) {
+          activeOcr = new ByokHttpOCRAdapter({
+            provider: activeProvider.provider,
+            apiKey: activeProvider.apiKey,
+          });
+          engineMode = 'personal_ai';
+        }
+      }
+    }
+
+    const ocrResult = await activeOcr.extractHandwriting({
       maskedBytes: masked.maskedBytes,
       mimeType: file.mimeType,
       hintText: masked.sanitizedText,
     });
+
+    const safeExtractedText = parsed.data.privacyMaskEnabled
+      ? pseudonymizeStudentText(redactOcrPiiText(ocrResult.text, parsed.data.headerPiiValues), {
+        fullName: parsed.data.headerPiiValues?.studentName,
+        studentCode: parsed.data.headerPiiValues?.studentCode,
+      })
+      : ocrResult.text;
 
     const sheetGroupId = parsed.data.sheetGroupId ?? randomUUID();
     const jobStatus = ocrResult.confidenceScore < 0.75 ? 'needs_review' : 'ready';
@@ -108,7 +148,7 @@ export function registerMultimodalRoutes(
       questionId: null,
       gradeItemId: parsed.data.gradeItemId ?? null,
       piiMasked: masked.piiMasked,
-      extractedText: ocrResult.text,
+      extractedText: safeExtractedText,
       confidenceScore: ocrResult.confidenceScore,
       status: jobStatus,
       retentionExpiresAt: computeMultimodalRetentionExpiry(),
@@ -119,6 +159,7 @@ export function registerMultimodalRoutes(
         job,
         ocrPayloadSanitizedText: masked.sanitizedText,
         lowConfidenceSpans: ocrResult.lowConfidenceSpans,
+        engineMode,
       },
       201
     );
@@ -207,7 +248,39 @@ export function registerMultimodalRoutes(
     );
     const audioBytes = fetched ?? new Uint8Array(file.sizeBytes);
 
-    const sttResult = await stt.transcribeAudio({
+    const hasCustomStt = Boolean(deps.adapters.stt && !(deps.adapters.stt instanceof LocalDeterministicSTTAdapter));
+    let activeStt = stt;
+    let engineMode: 'personal_ai' | 'school_default' = 'school_default';
+    if (!hasCustomStt) {
+      const activeProvider = await resolveActiveByokProvider(
+        deps.store,
+        deps.adapters,
+        auth.user.workspaceId,
+        deps.env.ENCRYPTION_MASTER_KEY
+      );
+      if (
+        activeProvider &&
+        (activeProvider.provider === 'openai' ||
+          activeProvider.provider === 'gemini' ||
+          activeProvider.provider === 'local')
+      ) {
+        const budget = await checkAndTrackAiBudget(
+          deps.adapters,
+          auth.user.workspaceId,
+          deps.env.AI_DAILY_DEFAULT_BUDGET_USD,
+          0.015
+        );
+        if (budget.allowed) {
+          activeStt = new ByokHttpSTTAdapter({
+            provider: activeProvider.provider,
+            apiKey: activeProvider.apiKey,
+          });
+          engineMode = 'personal_ai';
+        }
+      }
+    }
+
+    const sttResult = await activeStt.transcribeAudio({
       audioBytes,
       mimeType: file.mimeType,
       language: parsed.data.language,
@@ -231,7 +304,7 @@ export function registerMultimodalRoutes(
       retentionExpiresAt: computeMultimodalRetentionExpiry(),
     });
 
-    return c.json({ job, segments: sttResult.segments }, 201);
+    return c.json({ job, segments: sttResult.segments, engineMode }, 201);
   });
 
   app.patch('/api/v1/grading/jobs/:id/transcript', async (c) => {
@@ -317,14 +390,14 @@ export function registerMultimodalRoutes(
     const gradeItem = existing.gradeItemId
       ? { id: existing.gradeItemId }
       : await deps.store.createGradeItem({
-          workspaceId: auth.user.workspaceId,
-          classId: null,
-          assessmentId: null,
-          title: parsed.data.assessmentTitleSnapshot,
-          category: 'offline',
-          weight: 1,
-          maxScore: 100,
-        });
+        workspaceId: auth.user.workspaceId,
+        classId: null,
+        assessmentId: null,
+        title: parsed.data.assessmentTitleSnapshot,
+        category: 'offline',
+        weight: 1,
+        maxScore: 100,
+      });
 
     const createdGrade = await deps.store.upsertGradeFromAttempt({
       workspaceId: auth.user.workspaceId,

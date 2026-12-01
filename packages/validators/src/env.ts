@@ -12,7 +12,7 @@ export const EnvSchema = z.object({
   DATABASE_URL: z.string().min(1).default('memory://local'),
   STORE_DRIVER: z.enum(['postgres', 'memory']).default('postgres'),
 
-  CACHE_DRIVER: z.enum(['ioredis', 'memory']).default('memory'),
+  CACHE_DRIVER: z.enum(['ioredis', 'postgres', 'memory']).default('memory'),
   REDIS_URL: z.string().optional().default('redis://localhost:6379'),
 
   QUEUE_DRIVER: z.enum(['qstash', 'bullmq', 'pg-boss', 'memory']).default('memory'),
@@ -34,6 +34,8 @@ export const EnvSchema = z.object({
 
   CAPTCHA_DRIVER: z.enum(['turnstile', 'altcha', 'disabled']).default('disabled'),
   CAPTCHA_SECRET_KEY: z.string().optional().default(''),
+  CAPTCHA_SITE_KEY: z.string().optional().default(''),
+  CAPTCHA_EXPECTED_HOSTNAMES: z.string().optional().default(''),
 
   EDGE_CACHE_DRIVER: z.enum(['cloudflare', 'noop']).default('noop'),
   CF_ZONE_ID: z.string().optional().default(''),

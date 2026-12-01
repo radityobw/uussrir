@@ -1332,6 +1332,26 @@ export function registerAssessmentRoutes(
       );
     }
 
+    const optional = await getOptionalSession(c, deps.store);
+    if (!optional) {
+      const captcha = await deps.adapters.captcha.verifyToken(
+        parsed.data.captchaToken ?? '',
+        clientIp,
+        'live_join'
+      );
+      if (!captcha.valid) {
+        return problemJson(
+          c,
+          createProblem({
+            status: 403,
+            code: 'CAPTCHA_FAILED',
+            title: 'Verifikasi Keamanan Diperlukan',
+            detail: captcha.reason ?? 'Selesaikan verifikasi keamanan sebelum masuk ruang live.',
+          })
+        );
+      }
+    }
+
     const session = await deps.store.findActiveLiveSessionByPin(parsed.data.roomPin);
     if (!session) {
       return problemJson(
@@ -1384,7 +1404,6 @@ export function registerAssessmentRoutes(
     }
 
     const assessment = await deps.store.getActiveAssessmentById(session.workspaceId, version.assessmentId);
-    const optional = await getOptionalSession(c, deps.store);
     let studentId: string | null = null;
     let displayName = parsed.data.guestName ?? 'Peserta Live';
     if (optional?.user.role === 'student') {

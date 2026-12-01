@@ -28,6 +28,9 @@
       "id": "5a95ce83461848cda95b513feaf935b3"
     }
   ],
+  "triggers": {
+    "crons": ["0 19 * * *"]
+  },
   "vars": {
     "NODE_ENV": "production",
     "STORE_DRIVER": "postgres",
@@ -36,10 +39,10 @@
     "S3_REGION": "auto",
     "S3_BUCKET": "uussrir-files",
     "S3_FORCE_PATH_STYLE": "true",
-    "CACHE_DRIVER": "memory",
+    "CACHE_DRIVER": "postgres",
     "QUEUE_DRIVER": "memory",
     "EMAIL_DRIVER": "memory",
-    "CAPTCHA_DRIVER": "disabled",
+    "CAPTCHA_DRIVER": "altcha",
     "EDGE_CACHE_DRIVER": "noop",
     "EMBEDDING_DRIVER": "local",
     "APP_BASE_URL": "https://app.uussrir.my.id",

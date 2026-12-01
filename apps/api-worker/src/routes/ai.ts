@@ -5,7 +5,6 @@ import {
   SafeRuleBasedAIGateway,
   testByokProviderConnection,
   type AdapterRegistry,
-  type ByokProviderName,
   type ClassAEvaluationOutput,
 } from '@uussrir/adapters/worker';
 import {
@@ -43,81 +42,15 @@ import {
   undoCopilotMutation,
   updateAiChatSessionRecord,
 } from '../ai/copilot-crud-engine.js';
+import {
+  checkAndTrackAiBudget,
+  listWorkspaceProviders,
+  PROVIDER_TTL_SEC,
+  resolveActiveByokProvider,
+  type StoredProviderEntry,
+} from '../ai/byok-provider.js';
 import type { WorkspaceStore } from '../store/types.js';
 import { problemJson, requireOwnerRole, requireSession } from './http.js';
-
-async function checkAndTrackAiBudget(
-  adapters: AdapterRegistry,
-  workspaceId: string,
-  budgetLimitUsd: number,
-  estimatedCostUsd: number
-): Promise<{ allowed: boolean; currentSpendUsd: number }> {
-  const dayKey = new Date().toISOString().slice(0, 10);
-  const cacheKey = `ai:spend:${workspaceId}:${dayKey}`;
-  const current = (await adapters.cache.get<number>(cacheKey)) ?? 0;
-  const next = Number((current + estimatedCostUsd).toFixed(6));
-  if (next > budgetLimitUsd) {
-    return { allowed: false, currentSpendUsd: current };
-  }
-  await adapters.cache.set(cacheKey, next, 24 * 60 * 60);
-  return { allowed: true, currentSpendUsd: next };
-}
-
-interface StoredProviderEntry {
-  id: string;
-  provider: ByokProviderName;
-  apiKeyCiphertext: string;
-  apiKeyIv: string;
-  apiKeyLast4: string;
-  dailyBudgetUsd: number;
-  monthlyBudgetUsd: number;
-  createdAt: string;
-}
-
-const PROVIDER_TTL_SEC = 365 * 24 * 60 * 60;
-
-async function listWorkspaceProviders(
-  store: WorkspaceStore,
-  adapters: AdapterRegistry,
-  workspaceId: string
-): Promise<StoredProviderEntry[]> {
-  const fromStore = await store.listAiProviderConfigs(workspaceId);
-  if (fromStore.length > 0) {
-    return fromStore.map((p) => ({
-      id: p.id,
-      provider: p.provider,
-      apiKeyCiphertext: p.apiKeyCiphertext,
-      apiKeyIv: p.apiKeyIv,
-      apiKeyLast4: p.apiKeyLast4,
-      dailyBudgetUsd: p.dailyBudgetUsd,
-      monthlyBudgetUsd: p.monthlyBudgetUsd,
-      createdAt: p.createdAt.toISOString(),
-    }));
-  }
-  return (await adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${workspaceId}`)) ?? [];
-}
-
-async function resolveActiveByokProvider(
-  store: WorkspaceStore,
-  adapters: AdapterRegistry,
-  workspaceId: string,
-  masterKey: string
-): Promise<{ id: string; provider: ByokProviderName; apiKey: string } | null> {
-  const list = await listWorkspaceProviders(store, adapters, workspaceId);
-  const latest = list[0];
-  if (!latest) return null;
-  try {
-    const apiKey = decryptSecret(
-      { ciphertext: latest.apiKeyCiphertext, iv: latest.apiKeyIv },
-      masterKey
-    );
-    if (!apiKey) return null;
-    return { id: latest.id, provider: latest.provider, apiKey };
-  } catch (err) {
-    void err;
-    return null;
-  }
-}
 
 export function registerAiRoutes(
   app: Hono,

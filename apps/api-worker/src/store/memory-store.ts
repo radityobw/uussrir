@@ -14,6 +14,7 @@ import type {
   StoredAiProviderConfig,
   StoredAnnouncement,
   StoredAuditLog,
+  StoredBackupRun,
   StoredClass,
   StoredConsent,
   StoredCurriculumItem,
@@ -69,6 +70,7 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
   const academicCalendarsMap = new Map<string, StoredAcademicCalendar>();
   const aiProvidersMap = new Map<string, StoredAiProviderConfig>();
   const systemSettingsMap = new Map<string, { workspaceId: string; key: string; valueJson: unknown; updatedAt: Date }>();
+  const backupRunsMap = new Map<string, StoredBackupRun>();
   const phase4 = createPhase4MemoryStore({ trashMap });
 
   function cloneCalendar(cal: StoredAcademicCalendar): StoredAcademicCalendar {
@@ -1800,6 +1802,7 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
         academicCalendars: Array.from(academicCalendarsMap.entries()),
         aiProviders: Array.from(aiProvidersMap.entries()),
         systemSettings: Array.from(systemSettingsMap.entries()),
+        backupRuns: Array.from(backupRunsMap.entries()),
         phase4: phase4.exportPhase4Snapshot(),
       };
     },
@@ -1867,6 +1870,7 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
       loadMap('academicCalendars', academicCalendarsMap);
       loadMap('aiProviders', aiProvidersMap);
       loadMap('systemSettings', systemSettingsMap);
+      loadMap('backupRuns', backupRunsMap);
 
       if (raw.phase4 && typeof raw.phase4 === 'object' && !Array.isArray(raw.phase4)) {
         phase4.hydratePhase4Snapshot(raw.phase4 as Record<string, unknown>);
@@ -1921,6 +1925,40 @@ export function createInMemoryWorkspaceStore(initialUsers: StoredUser[] = []): P
         valueJson: structuredClone(valueJson),
         updatedAt: new Date(),
       });
+    },
+
+    async listWorkspaceIds() {
+      const ids = new Set<string>();
+      for (const u of usersMap.values()) {
+        if (u.workspaceId) {
+          ids.add(u.workspaceId);
+        }
+      }
+      return ids.size > 0 ? Array.from(ids) : ['ws-default'];
+    },
+
+    async listBackupRuns(limit = 20) {
+      return Array.from(backupRunsMap.values())
+        .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
+        .slice(0, limit)
+        .map((r) => ({ ...r }));
+    },
+
+    async recordBackupRun(params) {
+      const now = new Date();
+      const entry: StoredBackupRun = {
+        id: randomUUID(),
+        startedAt: now,
+        completedAt: params.completedAt ?? now,
+        targetBucket: params.targetBucket,
+        objectKey: params.objectKey,
+        sha256Checksum: params.sha256Checksum,
+        sizeBytes: params.sizeBytes,
+        status: params.status,
+        restoreVerifiedAt: params.restoreVerifiedAt ?? null,
+      };
+      backupRunsMap.set(entry.id, entry);
+      return { ...entry };
     },
   };
 }

@@ -157,6 +157,105 @@ const PREVIEW_JOBS: GradingJobItemDto[] = [
   },
 ];
 
+const MASKABLE_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+export async function maskImageHeaderForPrivacy(
+  file: File,
+  heightPct = 18
+): Promise<{ file: File; visuallyMasked: boolean }> {
+  const mime = (file.type || '').toLowerCase();
+  if (!MASKABLE_IMAGE_MIMES.has(mime)) {
+    return { file, visuallyMasked: false };
+  }
+  if (typeof document === 'undefined') {
+    return { file, visuallyMasked: false };
+  }
+
+  let bitmap: ImageBitmap | null = null;
+  let objectUrl: string | null = null;
+
+  try {
+    let width = 0;
+    let height = 0;
+    let source: CanvasImageSource | null = null;
+
+    if (typeof createImageBitmap === 'function') {
+      try {
+        bitmap = await createImageBitmap(file);
+        width = bitmap.width;
+        height = bitmap.height;
+        source = bitmap;
+      } catch (bitmapErr) {
+        void bitmapErr;
+      }
+    }
+
+    if (!source && typeof Image !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      objectUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Gagal memuat gambar untuk penyamaran identitas.'));
+        el.src = objectUrl!;
+      });
+      width = img.naturalWidth || img.width;
+      height = img.naturalHeight || img.height;
+      source = img;
+    }
+
+    if (!source || !width || !height) {
+      return { file, visuallyMasked: false };
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return { file, visuallyMasked: false };
+    }
+
+    ctx.drawImage(source, 0, 0, width, height);
+
+    const ratio = Math.max(0.12, Math.min(0.4, heightPct / 100));
+    const maskHeight = Math.max(24, Math.round(height * ratio));
+
+    ctx.fillStyle = '#0D3B66';
+    ctx.fillRect(0, 0, width, maskHeight);
+
+    const fontSize = Math.max(12, Math.min(28, Math.round(maskHeight * 0.28)));
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('IDENTITAS SISWA DISAMARKAN', width / 2, maskHeight / 2, Math.max(40, width - 24));
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9);
+    });
+    if (!blob) {
+      return { file, visuallyMasked: false };
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'lembar-kerja';
+    const maskedFile = new File([blob], `${baseName}-disamarkan.jpg`, {
+      type: 'image/jpeg',
+      lastModified: file.lastModified || Date.now(),
+    });
+    return { file: maskedFile, visuallyMasked: true };
+  } catch (err) {
+    void err;
+    return { file, visuallyMasked: false };
+  } finally {
+    if (bitmap && typeof bitmap.close === 'function') {
+      bitmap.close();
+    }
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
+
 export function GradebookView() {
   const [grades, setGrades] = useState<GradeEntryDto[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -339,6 +438,10 @@ export function GradebookView() {
       return;
     }
 
+    const masked = kind === 'photo' ? await maskImageHeaderForPrivacy(file) : { file, visuallyMasked: false };
+    const uploadFile = masked.file;
+    const uploadMime = uploadFile.type || (kind === 'photo' ? 'image/png' : 'audio/mpeg');
+
     if (offlineMode) {
       const localJob: GradingJobItemDto = {
         id: `prev-job-${Date.now()}`,
@@ -367,29 +470,63 @@ export function GradebookView() {
 
     try {
       const init = await initUploadApi({
-        filename: file.name,
-        mimeType: file.type || (kind === 'photo' ? 'image/png' : 'audio/mpeg'),
-        sizeBytes: Math.max(1, file.size),
+        filename: uploadFile.name,
+        mimeType: uploadMime,
+        sizeBytes: Math.max(1, uploadFile.size),
         category: kind === 'photo' ? 'image' : 'audio',
       });
-      await uploadFileToPresignedUrl(
-        init.putUrl,
-        file,
-        file.type || (kind === 'photo' ? 'image/png' : 'audio/mpeg'),
-        init.fileId
-      );
-      const headerSlice = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
+      await uploadFileToPresignedUrl(init.putUrl, uploadFile, uploadMime, init.fileId);
+      const headerSlice = new Uint8Array(await uploadFile.slice(0, 4096).arrayBuffer());
       const sampleBase64 = btoa(String.fromCharCode(...headerSlice));
       await completeUploadApi({ fileId: init.fileId, objectKey: init.objectKey, sampleBase64 });
 
       if (kind === 'photo') {
-        const res = await uploadOcrJobApi({ artifactFileId: init.fileId, privacyMaskEnabled: true });
+        const res = (await uploadOcrJobApi({
+          artifactFileId: init.fileId,
+          privacyMaskEnabled: true,
+          headerVisuallyMasked: masked.visuallyMasked,
+        } as Parameters<typeof uploadOcrJobApi>[0] & { headerVisuallyMasked?: boolean })) as {
+          job: GradingJobItemDto;
+          engineMode?: string;
+        };
         setJobs((prev) => [res.job, ...prev]);
+        if (res.engineMode === 'personal_ai') {
+          setNotice(
+            masked.visuallyMasked
+              ? `Foto lembar kerja "${file.name}" sudah disamarkan bagian namanya dan dibaca memakai Layanan AI Pribadi Ibu.`
+              : `Foto lembar kerja "${file.name}" dibaca memakai Layanan AI Pribadi Ibu. Silakan periksa hasilnya di bawah.`
+          );
+        } else if (res.engineMode) {
+          setNotice(
+            masked.visuallyMasked
+              ? `Foto lembar kerja "${file.name}" sudah disamarkan bagian namanya dan siap diperiksa memakai pembaca otomatis bawaan.`
+              : `Foto lembar kerja "${file.name}" siap diperiksa memakai pembaca otomatis bawaan.`
+          );
+        } else {
+          setNotice(
+            masked.visuallyMasked
+              ? `Foto lembar kerja "${file.name}" sudah disamarkan bagian namanya dan siap diperiksa pada antrean di bawah.`
+              : `Berkas "${file.name}" siap diperiksa pada antrean di bawah.`
+          );
+        }
       } else {
-        const res = await transcribeSttJobApi({ artifactFileId: init.fileId, language: 'bilingual' });
+        const res = (await transcribeSttJobApi({
+          artifactFileId: init.fileId,
+          language: 'bilingual',
+        })) as { job: GradingJobItemDto; engineMode?: string };
         setJobs((prev) => [res.job, ...prev]);
+        if (res.engineMode === 'personal_ai') {
+          setNotice(
+            `Rekaman suara "${file.name}" berhasil diubah ke teks memakai Layanan AI Pribadi Ibu.`
+          );
+        } else if (res.engineMode) {
+          setNotice(
+            `Rekaman suara "${file.name}" siap diperiksa memakai transkripsi bawaan.`
+          );
+        } else {
+          setNotice(`Berkas "${file.name}" siap diperiksa pada antrean di bawah.`);
+        }
       }
-      setNotice(`Berkas "${file.name}" siap diperiksa pada antrean di bawah.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunggah berkas untuk koreksi.');
     }

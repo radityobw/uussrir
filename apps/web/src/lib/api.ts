@@ -1660,6 +1660,7 @@ export async function getLiveSnapshotApi(
 export async function joinLiveSessionApi(payload: {
   roomPin: string;
   guestName?: string;
+  captchaToken?: string;
 }): Promise<{
   liveSession: LiveSessionItem;
   attempt: { id: string; effectiveDeadline: string };
@@ -1989,8 +1990,13 @@ export async function uploadOcrJobApi(payload: {
   sheetGroupId?: string;
   pageOrder?: number;
   privacyMaskEnabled?: boolean;
+  headerVisuallyMasked?: boolean;
   rawExtractedHint?: string;
-}): Promise<{ job: GradingJobItemDto; ocrPayloadSanitizedText: string }> {
+}): Promise<{
+  job: GradingJobItemDto;
+  ocrPayloadSanitizedText: string;
+  engineMode?: 'personal_ai' | 'school_default';
+}> {
   return apiFetch('/api/v1/grading/ocr/upload', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -2002,7 +2008,7 @@ export async function transcribeSttJobApi(payload: {
   studentId?: string;
   language?: 'en' | 'id' | 'bilingual';
   spokenTranscriptHint?: string;
-}): Promise<{ job: GradingJobItemDto }> {
+}): Promise<{ job: GradingJobItemDto; engineMode?: 'personal_ai' | 'school_default' }> {
   return apiFetch('/api/v1/grading/stt/transcribe', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -2196,6 +2202,44 @@ export async function getDashboardSummaryApi(): Promise<DashboardSummaryDto> {
   return apiFetch('/api/v1/dashboard/summary');
 }
 
+export interface MaintenanceRunSummaryDto {
+  ranAt: string;
+  cron: string;
+  triggerSource: 'cron' | 'manual' | 'ai_copilot';
+  trashedPurgedCount: number;
+  artifactsPurgedCount: number;
+  status: 'completed';
+}
+
+export interface SystemBackupRunDto {
+  id: string;
+  startedAt: string;
+  completedAt: string | null;
+  targetBucket: string;
+  objectKey: string;
+  sha256Checksum: string | null;
+  sizeBytes: number | null;
+  status: 'running' | 'completed' | 'failed';
+  restoreVerifiedAt: string | null;
+}
+
+export interface WorkspaceReadinessItemDto {
+  id: string;
+  title: string;
+  done: boolean;
+  detail: string;
+  route: string;
+}
+
+export interface WorkspaceReadinessDto {
+  workspaceId: string;
+  completedCount: number;
+  totalCount: number;
+  readinessPct: number;
+  items: WorkspaceReadinessItemDto[];
+  checkedAt: string;
+}
+
 export interface SystemRuntimeStatusDto {
   workspaceId: string;
   databaseMode: 'persistent' | 'preview_memory';
@@ -2206,6 +2250,15 @@ export interface SystemRuntimeStatusDto {
   mfaEnabled: boolean;
   edgeCacheEnabled: boolean;
   emailDeliveryMode: 'active' | 'preview_memory';
+  captchaDriver?: 'disabled' | 'altcha' | 'turnstile';
+  cacheMode?: 'shared' | 'memory';
+  multimodalMode?: 'personal_ai' | 'school_default';
+  maintenance?: {
+    cronSchedule: string;
+    cronLabel: string;
+    lastRun: MaintenanceRunSummaryDto | null;
+  };
+  latestBackup?: SystemBackupRunDto | null;
   checkedAt: string;
 }
 
@@ -2225,6 +2278,42 @@ export async function testStorageConnectionApi(): Promise<{
     method: 'POST',
     body: JSON.stringify({}),
   });
+}
+
+export async function runSystemMaintenanceApi(): Promise<{
+  ok: boolean;
+  summary: MaintenanceRunSummaryDto;
+}> {
+  return apiFetch('/api/v1/system/maintenance/run', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function listSystemBackupsApi(): Promise<SystemBackupRunDto[]> {
+  return (await apiFetch<{ items: SystemBackupRunDto[] }>('/api/v1/system/backups')).items;
+}
+
+export async function createBackupSnapshotApi(): Promise<{
+  ok: boolean;
+  backup: SystemBackupRunDto;
+  summary: {
+    materials: number;
+    rpms: number;
+    students: number;
+    assessments: number;
+    grades: number;
+    forms: number;
+  };
+}> {
+  return apiFetch('/api/v1/system/backups/snapshot', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function getWorkspaceReadinessApi(): Promise<WorkspaceReadinessDto> {
+  return apiFetch('/api/v1/system/readiness');
 }
 
 export async function getAuthMeApi(): Promise<{

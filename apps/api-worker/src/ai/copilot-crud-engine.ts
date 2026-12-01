@@ -21,6 +21,12 @@ import {
   type RpmContent,
 } from '@uussrir/validators';
 import type { StoredAiMutationSnapshot, StoredAiWorkflow, WorkspaceStore } from '../store/types.js';
+import {
+  createWorkspaceBackupSnapshot,
+  MAINTENANCE_STATUS_SETTING_KEY,
+  runScheduledMaintenanceSweep,
+  type MaintenanceRunSummary,
+} from '../workers/maintenance.js';
 
 export interface CopilotToolMeta {
   name: string;
@@ -55,6 +61,8 @@ export const TIER_2_CONFIRM_TOOLS = new Set<string>([
   'approve_form_submission',
   'reject_form_submission',
   'restore_trash_item',
+  'run_maintenance_sweep',
+  'create_workspace_backup_snapshot',
   'delete_material',
   'delete_folder',
   'delete_academic_year',
@@ -112,6 +120,8 @@ export const TIER_1_REVERSIBLE_TOOLS = new Set<string>([
 export const TIER_0_READ_TOOLS = new Set<string>([
   'workspace_overview',
   'get_system_runtime_status',
+  'get_maintenance_backup_status',
+  'get_workspace_launch_readiness',
   'test_storage_connection',
   'list_materials',
   'list_folders',
@@ -219,7 +229,11 @@ export const COPILOT_TOOL_CATALOG: CopilotToolMeta[] = [
   { name: 'rename_ai_session', tier: 1, module: 'ai_sessions', label: 'Ubah Nama Sesi Obrolan', description: 'Mengganti judul ruang obrolan Asisten Mengajar.' },
   { name: 'delete_ai_session', tier: 2, module: 'ai_sessions', label: 'Hapus Sesi Obrolan', description: 'Menghapus ruang obrolan Asisten Mengajar yang dipilih.' },
   { name: 'get_system_runtime_status', tier: 0, module: 'settings', label: 'Cek Status Penyimpanan & Sistem', description: 'Memeriksa status penyimpanan data kelas, berkas materi, dan layanan AI.' },
+  { name: 'get_maintenance_backup_status', tier: 0, module: 'settings', label: 'Cek Jadwal Pembersihan & Cadangan Data', description: 'Melihat jadwal pembersihan berkas otomatis dan salinan cadangan data terakhir.' },
+  { name: 'get_workspace_launch_readiness', tier: 0, module: 'settings', label: 'Cek Daftar Kesiapan Mengajar Harian', description: 'Memeriksa kelengkapan data kelas, materi publik, RPM, kuis, nilai, keamanan, dan cadangan.' },
   { name: 'test_storage_connection', tier: 0, module: 'settings', label: 'Uji Koneksi Penyimpanan Berkas', description: 'Menguji apakah ruang penyimpanan awan berkas merespons dengan benar.' },
+  { name: 'run_maintenance_sweep', tier: 2, module: 'settings', label: 'Jalankan Pembersihan Berkas Otomatis', description: 'Menghapus permanen item Tempat Sampah lewat 30 hari dan berkas foto/suara lewat 180 hari sesuai aturan privasi.' },
+  { name: 'create_workspace_backup_snapshot', tier: 2, module: 'settings', label: 'Buat Cadangan Data Sekarang', description: 'Menyimpan salinan cadangan terenkripsi seluruh data kelas ke penyimpanan awan.' },
 ];
 
 export const AI_CHAT_SESSION_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -718,6 +732,23 @@ export function resolveCopilotIntent(params: {
         roomPin: pinMatch?.[1],
       },
     };
+  }
+
+  // Maintenance sweep & Workspace backup snapshot (Tier 2 confirmation)
+  if (
+    /(?:jalankan|mulai|lakukan|eksekusi)\s+(?:pembersihan|sapu|sweep|retensi)\s+(?:otomatis|berkas|sampah|data)/i.test(
+      lower
+    ) ||
+    /(?:bersihkan\s+berkas\s+lama|pembersihan\s+otomatis\s+sekarang)/i.test(lower)
+  ) {
+    return { tool: 'run_maintenance_sweep', args: {} };
+  }
+  if (
+    /(?:buat(?:kan)?|simpan|ambil|lakukan|cadangkan)\s+(?:data\s+sekarang|cadangan(?:\s+data)?|backup(?:\s+data)?)/i.test(
+      lower
+    )
+  ) {
+    return { tool: 'create_workspace_backup_snapshot', args: {} };
   }
 
   // Parental consent (Tier 2)
@@ -1312,6 +1343,18 @@ export function resolveCopilotIntent(params: {
     return { tool: 'test_storage_connection', args: {} };
   }
   if (
+    /(?:kesiapan\s+harian|daftar\s+kesiapan|kesiapan\s+mengajar|siap\s+mengajar)/i.test(lower)
+  ) {
+    return { tool: 'get_workspace_launch_readiness', args: {} };
+  }
+  if (
+    /(?:jadwal\s+pembersihan|status\s+pembersihan|status\s+cadangan|status\s+backup|cek\s+cadangan|cek\s+backup|lihat\s+cadangan|lihat\s+backup)/i.test(
+      lower
+    )
+  ) {
+    return { tool: 'get_maintenance_backup_status', args: {} };
+  }
+  if (
     /(?:status\s+penyimpanan|penyimpanan\s+permanen|status\s+sistem|kesiapan\s+sistem|kesiapan\s+ruang\s+kerja|mode\s+pratinjau)/i.test(
       lower
     )
@@ -1748,6 +1791,61 @@ export async function executeTier0Tool(params: {
           aiMode: providers.length > 0 ? 'personal_connected' : 'school_default',
           aiProviderCount: providers.length,
         },
+      };
+    }
+    case 'get_maintenance_backup_status': {
+      const [lastMaintenance, backups] = await Promise.all([
+        store.getSystemSetting<MaintenanceRunSummary>(workspaceId, MAINTENANCE_STATUS_SETTING_KEY),
+        store.listBackupRuns(5),
+      ]);
+      const maintDesc = lastMaintenance
+        ? `Pembersihan otomatis terakhir (${lastMaintenance.ranAt}) membersihkan ${lastMaintenance.trashedPurgedCount} item Tempat Sampah kedaluwarsa dan ${lastMaintenance.artifactsPurgedCount} berkas foto/suara lama.`
+        : 'Jadwal pembersihan otomatis berjalan setiap hari pukul 02.00 WIB (belum ada catatan eksekusi terbaru).';
+      const latestBackup = backups[0];
+      const backupDesc = latestBackup
+        ? `Cadangan terakhir tersimpan pada ${latestBackup.startedAt.toISOString()} (${latestBackup.sizeBytes ?? 0} byte, status ${latestBackup.status}).`
+        : 'Belum ada salinan cadangan manual yang tercatat.';
+      return {
+        toolName,
+        materialsCount: backups.length,
+        actionRoute: '/teacher/settings',
+        reply: sanitizeCopilotMarkdown(`${maintDesc} ${backupDesc}${attachmentSummary}`),
+        data: { lastMaintenance, latestBackup, backupCount: backups.length },
+      };
+    }
+    case 'get_workspace_launch_readiness': {
+      const [years, classes, students, materials, rpms, assessments, grades, providers, backups, lastMaintenance] =
+        await Promise.all([
+          store.listAcademicYears(workspaceId),
+          store.listActiveClasses(workspaceId),
+          store.listActiveStudents(workspaceId),
+          store.listAccessibleMaterials({ workspaceId, role: 'owner', enrolledClassIds: [] }),
+          store.listActiveRpms(workspaceId),
+          store.listActiveAssessments(workspaceId),
+          store.listGrades(workspaceId),
+          store.listAiProviderConfigs(workspaceId),
+          store.listBackupRuns(3),
+          store.getSystemSetting<MaintenanceRunSummary>(workspaceId, MAINTENANCE_STATUS_SETTING_KEY),
+        ]);
+      const checks = [
+        years.some((y) => y.isActive) && classes.length > 0,
+        students.some((s) => s.accountStatus === 'active'),
+        materials.some((m) => m.visibility === 'public'),
+        rpms.length > 0,
+        assessments.some((a) => a.status === 'published'),
+        grades.length > 0,
+        providers.length > 0,
+        backups.length > 0 || Boolean(lastMaintenance),
+      ];
+      const doneCount = checks.filter(Boolean).length;
+      return {
+        toolName,
+        materialsCount: doneCount,
+        actionRoute: '/teacher/settings',
+        reply: sanitizeCopilotMarkdown(
+          `Daftar Kesiapan Mengajar Harian: ${doneCount} dari ${checks.length} pos utama sudah siap (${classes.length} kelas aktif, ${students.length} siswa, ${materials.filter((m) => m.visibility === 'public').length} materi publik, ${rpms.length} RPM, ${grades.length} nilai).${attachmentSummary}`
+        ),
+        data: { doneCount, totalCount: checks.length, classesCount: classes.length, studentsCount: students.length },
       };
     }
     case 'test_storage_connection': {
@@ -3391,6 +3489,12 @@ export async function prepareTier2Workflow(params: {
               ? '/teacher/rpm'
               : '/teacher/materials';
     impactSummary = 'Data target akan dihapus dari daftar aktif (sebagian besar modul masih tersimpan aman di Tempat Sampah selama 30 hari).';
+  } else if (toolName === 'run_maintenance_sweep') {
+    actionRoute = '/teacher/settings';
+    impactSummary = 'Sistem akan membersihkan item Tempat Sampah yang melewati masa simpan 30 hari dan berkas koreksi foto/suara melewati 180 hari.';
+  } else if (toolName === 'create_workspace_backup_snapshot') {
+    actionRoute = '/teacher/settings';
+    impactSummary = 'Sistem akan membuat salinan cadangan terenkripsi data ruang kerja ke penyimpanan awan.';
   } else if (toolName === 'permanent_delete') {
     actionRoute = '/teacher/trash';
     impactSummary = 'Penghapusan permanen dilindungi verifikasi khusus pada halaman Tempat Sampah.';
@@ -3592,7 +3696,16 @@ export async function executeTier2Tool(params: {
     }
     const updated = await store.updateMaterial(workspaceId, before.id, { visibility: visParsed.data });
     if (before.visibility === 'public' && visParsed.data !== 'public') {
-      await adapters.edgeCache.purgeUrls([`${env.PUBLIC_PORTFOLIO_URL}/materials/${before.id}`]);
+      try {
+        await adapters.edgeCache.purgeUrls([
+          `${env.PUBLIC_PORTFOLIO_URL}/materials/${before.id}`,
+          `${env.PUBLIC_PORTFOLIO_URL}/`,
+          `${env.APP_BASE_URL}/api/v1/public/materials`,
+          `${env.APP_BASE_URL}/api/v1/materials/${before.id}/signed-url`,
+        ]);
+      } catch (err) {
+        void err;
+      }
     }
     await logTier2('AI_MATERIAL_VISIBILITY_UPDATED', 'material', before.id, { visibility: visParsed.data });
     return {
@@ -4192,6 +4305,46 @@ export async function executeTier2Tool(params: {
       actionRoute: '/teacher/dashboard',
       mutatedModule: 'ai_sessions',
       data: { deletedSessionId: target.id },
+    };
+  }
+
+  if (toolName === 'run_maintenance_sweep') {
+    const summary = await runScheduledMaintenanceSweep({
+      store,
+      adapters,
+      cron: 'ai_copilot',
+      triggerSource: 'ai_copilot',
+      workspaceId,
+      actorId,
+    });
+    return {
+      ok: true,
+      reply: sanitizeCopilotMarkdown(
+        `Pembersihan otomatis selesai: ${summary.trashedPurgedCount} item Tempat Sampah kedaluwarsa dan ${summary.artifactsPurgedCount} berkas foto/suara lama dibersihkan.`
+      ),
+      actionRoute: '/teacher/settings',
+      mutatedModule: 'trash',
+      data: { ...summary },
+    };
+  }
+
+  if (toolName === 'create_workspace_backup_snapshot') {
+    const res = await createWorkspaceBackupSnapshot({
+      env,
+      store,
+      adapters,
+      workspaceId,
+      actorId,
+      triggerSource: 'ai_copilot',
+    });
+    return {
+      ok: true,
+      reply: sanitizeCopilotMarkdown(
+        `Cadangan data terenkripsi berhasil disimpan (${res.backup.sizeBytes ?? 0} byte, kode periksa ${res.backup.sha256Checksum?.slice(0, 10) ?? '-'}).`
+      ),
+      actionRoute: '/teacher/settings',
+      mutatedModule: 'settings',
+      data: { backupId: res.backup.id, objectKey: res.backup.objectKey, summary: res.summary },
     };
   }
 

@@ -8,6 +8,7 @@ import {
   type FormFieldItem,
   type PublicSharedMaterial,
 } from '../lib/api';
+import { HumanCheckWidget } from './HumanCheckWidget';
 
 function checkVisible(field: FormFieldItem, answers: Record<string, unknown>): boolean {
   if (!field.visibleWhen) return true;
@@ -48,6 +49,9 @@ export function PublicFormRunner({ token }: { token: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [currentSectionIdx, setCurrentSectionIdx] = useState(0);
   const [sectionNotice, setSectionNotice] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaResetSignal, setCaptchaResetSignal] = useState(0);
 
   const loadSharedMaterial = async (code?: string) => {
     try {
@@ -106,6 +110,7 @@ export function PublicFormRunner({ token }: { token: string }) {
   useEffect(() => {
     setCurrentSectionIdx(0);
     setSectionNotice(null);
+    setCaptchaToken('');
     void loadForm();
   }, [token]);
 
@@ -173,18 +178,28 @@ export function PublicFormRunner({ token }: { token: string }) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (captchaRequired && !captchaToken) {
+      setErrorMsg('Selesaikan verifikasi keamanan terlebih dahulu sebelum mengirim.');
+      return;
+    }
     setErrorMsg(null);
     setSubmitting(true);
     try {
-      const res = await submitPublicFormApi(token, {
+      const payload = {
         accessCode: accessCode || undefined,
         answers,
         consent: requireConsent
           ? { guardianName, guardianRelation, agreed: consentAgreed }
           : undefined,
-      });
+        ...(captchaToken ? { captchaToken } : {}),
+      };
+      const res = await submitPublicFormApi(
+        token,
+        payload as Parameters<typeof submitPublicFormApi>[1]
+      );
       setSubmittedId(res.submissionId);
     } catch (err) {
+      setCaptchaResetSignal((n) => n + 1);
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirim formulir.');
     } finally {
       setSubmitting(false);
@@ -495,6 +510,15 @@ export function PublicFormRunner({ token }: { token: string }) {
                   <span>Saya selaku orang tua/wali menyetujui pembuatan akun belajar dan pengelolaan data pendidikan siswa sesuai UU PDP.</span>
                 </label>
               </div>
+            )}
+
+            {(!isMultiSection || safeSectionIdx === formSections.length - 1) && (
+              <HumanCheckWidget
+                action="public_form_submit"
+                resetSignal={captchaResetSignal}
+                onTokenChange={setCaptchaToken}
+                onRequiredChange={setCaptchaRequired}
+              />
             )}
 
             {isMultiSection ? (

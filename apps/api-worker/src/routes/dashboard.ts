@@ -1,13 +1,33 @@
 import type { Hono } from 'hono';
-import type { AdapterRegistry } from '@uussrir/adapters';
+import { createAltchaChallenge, type AdapterRegistry } from '@uussrir/adapters/worker';
 import type { AppEnv } from '@uussrir/validators';
 import type { WorkspaceStore } from '../store/types.js';
+import {
+  createWorkspaceBackupSnapshot,
+  MAINTENANCE_STATUS_SETTING_KEY,
+  runScheduledMaintenanceSweep,
+  type MaintenanceRunSummary,
+} from '../workers/maintenance.js';
 import { requireOwnerRole, requireSession } from './http.js';
 
 export function registerDashboardRoutes(
   app: Hono,
   deps: { env: AppEnv; adapters: AdapterRegistry; store: WorkspaceStore }
 ): void {
+  app.get('/api/v1/public/security-config', (c) => {
+    c.header('Cache-Control', 'no-store');
+    const captchaDriver = deps.env.CAPTCHA_DRIVER;
+    const altchaChallenge =
+      captchaDriver === 'altcha' ? createAltchaChallenge(deps.env.AUTH_SECRET) : null;
+    const turnstileSiteKey =
+      captchaDriver === 'turnstile' ? deps.env.CAPTCHA_SITE_KEY || '' : '';
+    return c.json({
+      captchaDriver,
+      turnstileSiteKey,
+      altchaChallenge,
+    });
+  });
+
   app.get('/api/v1/dashboard/summary', async (c) => {
     const auth = await requireSession(c, deps.store);
     if (auth instanceof Response) return auth;
@@ -82,7 +102,14 @@ export function registerDashboardRoutes(
     const denied = requireOwnerRole(c, auth.user);
     if (denied) return denied;
 
-    const providers = await deps.store.listAiProviderConfigs(auth.user.workspaceId);
+    const [providers, lastMaintenance, backups] = await Promise.all([
+      deps.store.listAiProviderConfigs(auth.user.workspaceId),
+      deps.store.getSystemSetting<MaintenanceRunSummary>(
+        auth.user.workspaceId,
+        MAINTENANCE_STATUS_SETTING_KEY
+      ),
+      deps.store.listBackupRuns(5),
+    ]);
     return c.json({
       workspaceId: auth.user.workspaceId,
       databaseMode: deps.env.STORE_DRIVER === 'postgres' ? 'persistent' : 'preview_memory',
@@ -93,6 +120,185 @@ export function registerDashboardRoutes(
       mfaEnabled: auth.user.mfaEnabled,
       edgeCacheEnabled: deps.env.EDGE_CACHE_DRIVER === 'cloudflare',
       emailDeliveryMode: deps.env.EMAIL_DRIVER === 'memory' ? 'preview_memory' : 'active',
+      captchaDriver: deps.env.CAPTCHA_DRIVER,
+      cacheMode: deps.env.CACHE_DRIVER === 'postgres' || deps.env.CACHE_DRIVER === 'ioredis' ? 'shared' : 'memory',
+      multimodalMode: providers.length > 0 ? 'personal_ai' : 'school_default',
+      maintenance: {
+        cronSchedule: '0 19 * * *',
+        cronLabel: 'Setiap hari pukul 02.00 WIB',
+        lastRun: lastMaintenance ?? null,
+      },
+      latestBackup: backups[0] ?? null,
+      checkedAt: new Date().toISOString(),
+    });
+  });
+
+  app.post('/api/v1/system/maintenance/run', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const summary = await runScheduledMaintenanceSweep({
+      store: deps.store,
+      adapters: deps.adapters,
+      cron: 'manual',
+      triggerSource: 'manual',
+      workspaceId: auth.user.workspaceId,
+      actorId: auth.user.id,
+    });
+    return c.json({ ok: true, summary });
+  });
+
+  app.get('/api/v1/system/backups', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const items = await deps.store.listBackupRuns(10);
+    return c.json({ items });
+  });
+
+  app.post('/api/v1/system/backups/snapshot', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const result = await createWorkspaceBackupSnapshot({
+      env: deps.env,
+      store: deps.store,
+      adapters: deps.adapters,
+      workspaceId: auth.user.workspaceId,
+      actorId: auth.user.id,
+      triggerSource: 'manual',
+    });
+    return c.json({ ok: true, backup: result.backup, summary: result.summary }, 201);
+  });
+
+  app.get('/api/v1/system/readiness', async (c) => {
+    const auth = await requireSession(c, deps.store);
+    if (auth instanceof Response) return auth;
+    const denied = requireOwnerRole(c, auth.user);
+    if (denied) return denied;
+
+    const workspaceId = auth.user.workspaceId;
+    const [
+      academicYears,
+      classes,
+      students,
+      materials,
+      rpms,
+      assessments,
+      grades,
+      providers,
+      backups,
+      lastMaintenance,
+    ] = await Promise.all([
+      deps.store.listAcademicYears(workspaceId),
+      deps.store.listActiveClasses(workspaceId),
+      deps.store.listActiveStudents(workspaceId),
+      deps.store.listAccessibleMaterials({ workspaceId, role: 'owner', enrolledClassIds: [] }),
+      deps.store.listActiveRpms(workspaceId),
+      deps.store.listActiveAssessments(workspaceId),
+      deps.store.listGrades(workspaceId),
+      deps.store.listAiProviderConfigs(workspaceId),
+      deps.store.listBackupRuns(5),
+      deps.store.getSystemSetting<MaintenanceRunSummary>(workspaceId, MAINTENANCE_STATUS_SETTING_KEY),
+    ]);
+
+    const activeYears = academicYears.filter((y) => y.isActive);
+    const publicMaterials = materials.filter((m) => m.visibility === 'public');
+    const publishedAssessments = assessments.filter((a) => a.status === 'published');
+    const activatedStudents = students.filter((s) => s.accountStatus === 'active');
+
+    const items = [
+      {
+        id: 'academic_structure',
+        title: 'Tahun Ajaran & Daftar Kelas',
+        done: activeYears.length > 0 && classes.length > 0,
+        detail: `${activeYears.length} tahun ajaran aktif, ${classes.length} kelas aktif.`,
+        route: '/teacher/students',
+      },
+      {
+        id: 'students_and_consent',
+        title: 'Data Siswa & Persetujuan Wali',
+        done: students.length > 0 && activatedStudents.length > 0,
+        detail: `${students.length} siswa terdaftar (${activatedStudents.length} akun aktif).`,
+        route: '/teacher/students',
+      },
+      {
+        id: 'public_materials',
+        title: 'Bahan Ajar Publik di Portofolio',
+        done: publicMaterials.length > 0,
+        detail: `${publicMaterials.length} dari ${materials.length} materi dibagikan untuk publik.`,
+        route: '/teacher/materials',
+      },
+      {
+        id: 'rpm_lesson_plans',
+        title: 'Rencana Pembelajaran (RPM)',
+        done: rpms.length > 0,
+        detail: `${rpms.length} dokumen RPM aktif siap ajar.`,
+        route: '/teacher/rpm',
+      },
+      {
+        id: 'assessments_ready',
+        title: 'Kuis atau Ujian Terbit',
+        done: publishedAssessments.length > 0,
+        detail: `${publishedAssessments.length} dari ${assessments.length} paket kuis diterbitkan.`,
+        route: '/teacher/assessments',
+      },
+      {
+        id: 'gradebook_recorded',
+        title: 'Catatan Nilai di Daftar Nilai',
+        done: grades.length > 0,
+        detail: `${grades.length} entri nilai tersimpan.`,
+        route: '/teacher/grades',
+      },
+      {
+        id: 'owner_mfa',
+        title: 'Keamanan Masuk 2 Langkah',
+        done: auth.user.mfaEnabled,
+        detail: auth.user.mfaEnabled
+          ? 'Pelindung kode 6 angka sudah aktif.'
+          : 'Aktifkan kode 6 angka dari aplikasi autentikator.',
+        route: '/teacher/settings',
+      },
+      {
+        id: 'personal_ai',
+        title: 'Layanan AI Pribadi & Pindai Foto/Suara',
+        done: providers.length > 0,
+        detail:
+          providers.length > 0
+            ? `Terhubung dengan ${providers[0].provider}.`
+            : 'Saat ini memakai mode standar sekolah.',
+        route: '/teacher/settings',
+      },
+      {
+        id: 'backup_and_retention',
+        title: 'Cadangan Data & Pembersihan Otomatis',
+        done: backups.length > 0 || Boolean(lastMaintenance),
+        detail:
+          backups.length > 0
+            ? `${backups.length} cadangan tercatat.`
+            : lastMaintenance
+              ? 'Pembersihan berkas otomatis sudah pernah dijalankan.'
+              : 'Buat 1 salinan cadangan data pertama untuk keamanan.',
+        route: '/teacher/settings',
+      },
+    ];
+
+    const completedCount = items.filter((item) => item.done).length;
+    const totalCount = items.length;
+    const readinessPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+    return c.json({
+      workspaceId,
+      completedCount,
+      totalCount,
+      readinessPct,
+      items,
       checkedAt: new Date().toISOString(),
     });
   });

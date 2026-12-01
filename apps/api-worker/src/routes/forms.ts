@@ -411,7 +411,8 @@ export function registerFormsRoutes(
 
     const captcha = await deps.adapters.captcha.verifyToken(
       parsed.data.captchaToken,
-      clientIp
+      clientIp,
+      'public_form_submit'
     );
     if (!captcha.valid) {
       return problemJson(

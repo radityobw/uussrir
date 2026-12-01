@@ -7,6 +7,7 @@ import {
   announcements,
   assessments,
   auditLogs,
+  backupRuns,
   classes,
   consents,
   createDbClient,
@@ -36,6 +37,7 @@ import {
   studentProfiles,
   systemSettings,
   users,
+  workspaces,
 } from '@uussrir/db';
 import { createPhase4PostgresStore } from './phase4-postgres.js';
 import type {
@@ -55,6 +57,7 @@ import type {
   RestoreOutcome,
   StoredAcademicCalendar,
   StoredAiProviderConfig,
+  StoredBackupRun,
   StoredConsent,
   StoredCurriculumItem,
   StoredEnrollment,
@@ -3169,6 +3172,58 @@ export function createPostgresWorkspaceStore(
         valueJson,
         updatedAt: new Date(),
       });
+    },
+
+    async listWorkspaceIds() {
+      const rows = await db.select({ id: workspaces.id }).from(workspaces);
+      return rows.map((r) => r.id);
+    },
+
+    async listBackupRuns(limit = 20) {
+      const rows = await db
+        .select()
+        .from(backupRuns)
+        .orderBy(desc(backupRuns.startedAt))
+        .limit(limit);
+      return rows.map((r) => ({
+        id: r.id,
+        startedAt: r.startedAt,
+        completedAt: r.completedAt,
+        targetBucket: r.targetBucket,
+        objectKey: r.objectKey,
+        sha256Checksum: r.sha256Checksum,
+        sizeBytes: r.sizeBytes,
+        status: r.status as StoredBackupRun['status'],
+        restoreVerifiedAt: r.restoreVerifiedAt,
+      }));
+    },
+
+    async recordBackupRun(params) {
+      const now = new Date();
+      const [inserted] = await db
+        .insert(backupRuns)
+        .values({
+          startedAt: now,
+          completedAt: params.completedAt ?? now,
+          targetBucket: params.targetBucket,
+          objectKey: params.objectKey,
+          sha256Checksum: params.sha256Checksum,
+          sizeBytes: params.sizeBytes,
+          status: params.status,
+          restoreVerifiedAt: params.restoreVerifiedAt ?? null,
+        })
+        .returning();
+      return {
+        id: inserted.id,
+        startedAt: inserted.startedAt,
+        completedAt: inserted.completedAt,
+        targetBucket: inserted.targetBucket,
+        objectKey: inserted.objectKey,
+        sha256Checksum: inserted.sha256Checksum,
+        sizeBytes: inserted.sizeBytes,
+        status: inserted.status as StoredBackupRun['status'],
+        restoreVerifiedAt: inserted.restoreVerifiedAt,
+      };
     },
   };
 }

@@ -203,14 +203,19 @@ try {
   $optionalVarNames = @(
     "STORE_DRIVER",
     "STORAGE_DRIVER",
+    "CACHE_DRIVER",
     "S3_ENDPOINT",
     "S3_REGION",
     "S3_BUCKET",
     "S3_FORCE_PATH_STYLE",
     "ASSET_PUBLIC_BASE_URL",
+    "CAPTCHA_DRIVER",
+    "CAPTCHA_SITE_KEY",
+    "CAPTCHA_EXPECTED_HOSTNAMES",
     "EDGE_CACHE_DRIVER",
     "CF_ZONE_ID",
-    "EMAIL_DRIVER"
+    "EMAIL_DRIVER",
+    "EMAIL_FROM"
   )
   foreach ($varName in $optionalVarNames) {
     $varVal = [System.Environment]::GetEnvironmentVariable($varName)

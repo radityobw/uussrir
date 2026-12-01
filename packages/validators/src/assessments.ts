@@ -207,6 +207,7 @@ export const CreateLiveSessionSchema = z.object({
 export const JoinLiveSessionSchema = z.object({
   roomPin: z.string().trim().regex(/^\d{6}$/, 'PIN ruang live harus terdiri dari 6 angka.'),
   guestName: z.string().trim().min(2).max(120).optional(),
+  captchaToken: z.string().optional().default(''),
 });
 
 export const LiveControlActionSchema = z.object({

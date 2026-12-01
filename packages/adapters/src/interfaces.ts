@@ -54,7 +54,11 @@ export interface EmbeddingAdapter {
 }
 
 export interface CaptchaAdapter {
-  verifyToken(token: string, remoteIp?: string): Promise<{ valid: boolean; reason?: string }>;
+  verifyToken(
+    token: string,
+    remoteIp?: string,
+    expectedAction?: string
+  ): Promise<{ valid: boolean; reason?: string }>;
 }
 
 export interface EdgeCacheAdapter {

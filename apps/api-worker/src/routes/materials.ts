@@ -657,10 +657,16 @@ export function registerMaterialsRoutes(
 
     // Purge public CDN edge cache immediately when public visibility is revoked (ADR-003 / ADR-013)
     if (before.visibility === 'public' && updated.visibility !== 'public') {
-      await deps.adapters.edgeCache.purgeUrls([
-        `${deps.env.PUBLIC_PORTFOLIO_URL}/materials/${materialId}`,
-        `${deps.env.APP_BASE_URL}/api/v1/materials/${materialId}/signed-url`,
-      ]);
+      try {
+        await deps.adapters.edgeCache.purgeUrls([
+          `${deps.env.PUBLIC_PORTFOLIO_URL}/materials/${materialId}`,
+          `${deps.env.PUBLIC_PORTFOLIO_URL}/`,
+          `${deps.env.APP_BASE_URL}/api/v1/public/materials`,
+          `${deps.env.APP_BASE_URL}/api/v1/materials/${materialId}/signed-url`,
+        ]);
+      } catch (err) {
+        void err;
+      }
       await deps.store.appendAuditLog({
         workspaceId: auth.user.workspaceId,
         actorType: 'owner',
@@ -723,10 +729,16 @@ export function registerMaterialsRoutes(
     }
 
     if (existing.visibility === 'public') {
-      await deps.adapters.edgeCache.purgeUrls([
-        `${deps.env.PUBLIC_PORTFOLIO_URL}/materials/${materialId}`,
-        `${deps.env.APP_BASE_URL}/api/v1/materials/${materialId}/signed-url`,
-      ]);
+      try {
+        await deps.adapters.edgeCache.purgeUrls([
+          `${deps.env.PUBLIC_PORTFOLIO_URL}/materials/${materialId}`,
+          `${deps.env.PUBLIC_PORTFOLIO_URL}/`,
+          `${deps.env.APP_BASE_URL}/api/v1/public/materials`,
+          `${deps.env.APP_BASE_URL}/api/v1/materials/${materialId}/signed-url`,
+        ]);
+      } catch (err) {
+        void err;
+      }
     }
 
     await deps.store.appendAuditLog({

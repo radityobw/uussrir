@@ -1265,6 +1265,18 @@ export interface Phase4Store {
   markGradingArtifactDeleted(jobId: string, deletedAt: Date): Promise<void>;
 }
 
+export interface StoredBackupRun {
+  id: string;
+  startedAt: Date;
+  completedAt: Date | null;
+  targetBucket: string;
+  objectKey: string;
+  sha256Checksum: string | null;
+  sizeBytes: number | null;
+  status: 'running' | 'completed' | 'failed';
+  restoreVerifiedAt: Date | null;
+}
+
 export interface PersistenceStore {
   listAiProviderConfigs(workspaceId: string): Promise<StoredAiProviderConfig[]>;
   upsertAiProviderConfig(params: {
@@ -1279,6 +1291,17 @@ export interface PersistenceStore {
   deleteAiProviderConfig(workspaceId: string, providerId: string): Promise<boolean>;
   getSystemSetting<T = unknown>(workspaceId: string, key: string): Promise<T | null>;
   upsertSystemSetting(workspaceId: string, key: string, valueJson: unknown): Promise<void>;
+  listWorkspaceIds(): Promise<string[]>;
+  listBackupRuns(limit?: number): Promise<StoredBackupRun[]>;
+  recordBackupRun(params: {
+    targetBucket: string;
+    objectKey: string;
+    sha256Checksum: string;
+    sizeBytes: number;
+    status: 'running' | 'completed' | 'failed';
+    completedAt?: Date | null;
+    restoreVerifiedAt?: Date | null;
+  }): Promise<StoredBackupRun>;
 }
 
 export type WorkspaceStore = AuthStore &
