@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="docs/logo/uussrir-logo.png" alt="Logo Uus Teaching Workspace" width="128" />
+  <img src="docs/logo/uussrir-logo.png" alt="Logo Uus Teaching Workspace" width="180" />
 
   # Uus Teaching Workspace (`uussrir.my.id`)
   ### Portofolio Pendidik, Meja Kerja Guru, Portal Siswa, & Kuis Kelas Live Terpadu
@@ -9,7 +9,7 @@
   <p>
     <a href="https://uussrir.my.id"><img src="https://img.shields.io/badge/Portofolio-uussrir.my.id-0D3B66?style=for-the-badge" alt="Portofolio Publik" /></a>
     <a href="https://app.uussrir.my.id"><img src="https://img.shields.io/badge/Portal-app.uussrir.my.id-5F8F72?style=for-the-badge" alt="Portal Aplikasi" /></a>
-    <a href="https://github.com/radityobw/uussrir/releases/latest"><img src="https://img.shields.io/github/v/release/radityobw/uussrir?label=Release&color=C79A3A&style=for-the-badge&cacheSeconds=3600" alt="GitHub Release" /></a>
+    <a href="https://github.com/radityobw/uussrir/releases/latest"><img src="https://img.shields.io/github/v/release/radityobw/uussrir?label=Release&color=C79A3A&style=for-the-badge" alt="GitHub Release" /></a>
     <a href="https://github.com/radityobw/uussrir/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/radityobw/uussrir/ci.yml?branch=main&label=CI%20%26%20QA&style=for-the-badge&color=0D3B66" alt="Status CI" /></a>
     <a href="https://github.com/radityobw/uussrir/pkgs/container/uussrir"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fradityobw%2Fuussrir-0D3B66?style=for-the-badge&logo=docker&logoColor=white" alt="Paket Docker GHCR" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial_Attribution_(radityobw)-D65A71?style=for-the-badge" alt="Lisensi Tertutup Non-Komersial Wajib Atribusi radityobw" /></a>
