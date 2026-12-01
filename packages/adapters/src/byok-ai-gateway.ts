@@ -24,11 +24,141 @@ export interface ByokCopilotMessage {
 
 const DEFAULT_PROVIDER_MODELS: Record<ByokProviderName, string> = {
   openai: 'gpt-4o-mini',
-  openrouter: 'openai/gpt-4o-mini',
+  openrouter: 'openrouter/free',
   anthropic: 'claude-3-5-haiku-latest',
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-2.5-flash',
   local: 'llama3.1',
 };
+
+const GEMINI_DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_MODEL_CACHE_TTL_MS = 60 * 60 * 1000;
+const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'];
+const GEMINI_EXCLUDED_MODEL_RE =
+  /embedding|imagen|veo|tts|aqa|robotics|computer-use|deep-research|nano-banana|native-audio|live|learnlm|pro-vision/i;
+
+const geminiResolvedModelCache = new Map<string, { model: string; expiresAt: number }>();
+
+type GeminiPart = { text?: string; thought?: boolean };
+type GeminiGenerateResponse = {
+  candidates?: Array<{ content?: { parts?: GeminiPart[] } }>;
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+};
+
+function geminiCacheKey(baseRoot: string, apiKey: string): string {
+  return `${baseRoot}|${apiKey.slice(-8)}`;
+}
+
+/**
+ * Retrieves a recently verified Gemini model slug for the given endpoint and key suffix.
+ */
+export function getCachedGeminiModel(baseRoot: string, apiKey: string): string | undefined {
+  const key = geminiCacheKey(baseRoot, apiKey);
+  const entry = geminiResolvedModelCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    geminiResolvedModelCache.delete(key);
+    return undefined;
+  }
+  return entry.model;
+}
+
+/**
+ * Stores a verified Gemini model slug in the in-memory TTL cache.
+ */
+export function setCachedGeminiModel(baseRoot: string, apiKey: string, model: string): void {
+  geminiResolvedModelCache.set(geminiCacheKey(baseRoot, apiKey), {
+    model,
+    expiresAt: Date.now() + GEMINI_MODEL_CACHE_TTL_MS,
+  });
+}
+
+/**
+ * Clears cached Gemini model discoveries (intended for deterministic test isolation).
+ */
+export function clearCachedGeminiModels(): void {
+  geminiResolvedModelCache.clear();
+}
+
+function scoreGeminiModelSlug(slug: string): number {
+  const verMatch = slug.match(/^gemini-(\d+)(?:\.(\d+))?/i);
+  const major = verMatch ? Number(verMatch[1]) : 0;
+  const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
+  let score = major * 100 + minor * 10;
+
+  if (/flash-lite/i.test(slug)) {
+    score += 45;
+  } else if (/flash/i.test(slug)) {
+    score += 50;
+  } else if (/pro/i.test(slug)) {
+    score += 20;
+  }
+
+  if (/-exp(?:-|$)/i.test(slug)) score -= 15;
+  if (/-preview(?:-|$)/i.test(slug)) score -= 5;
+  if (/-\d{3,}$/.test(slug) || /-latest$/.test(slug)) score -= 3;
+  return score;
+}
+
+/**
+ * Extracts non-thought answer text from Gemini generateContent responses, falling back
+ * to all text parts only if every part is marked as a thought block.
+ */
+export function extractGeminiCandidateText(data: GeminiGenerateResponse): string {
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const answerText = parts
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text ?? '')
+    .join('\n')
+    .trim();
+  if (answerText) return answerText;
+  return parts
+    .map((p) => p.text ?? '')
+    .join('\n')
+    .trim();
+}
+
+/**
+ * Queries the Gemini v1beta models catalog and returns active generateContent Gemini slugs
+ * ranked with current Flash models first.
+ */
+export async function discoverGeminiGenerateModels(params: {
+  apiKey: string;
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<string[]> {
+  const baseRoot = (params.baseUrl?.trim() || GEMINI_DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const fetchImpl = params.fetchImpl ?? ((input, init) => fetch(input, init));
+  const timeoutMs = params.timeoutMs ?? 8000;
+  try {
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      baseRoot,
+      {
+        method: 'GET',
+        headers: {
+          'x-goog-api-key': params.apiKey,
+        },
+      },
+      timeoutMs
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    const filtered = (data.models ?? [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => (m.name ?? '').replace(/^models\//, '').trim())
+      .filter((slug) => slug.toLowerCase().startsWith('gemini-') && !GEMINI_EXCLUDED_MODEL_RE.test(slug));
+
+    const unique = Array.from(new Set(filtered));
+    unique.sort((a, b) => scoreGeminiModelSlug(b) - scoreGeminiModelSlug(a));
+    return unique;
+  } catch (err) {
+    void err;
+    return [];
+  }
+}
 
 function cleanAiOutputText(raw: string): string {
   const withoutUnicodeDash = raw.replace(/[\u2013\u2014]/g, '-');
@@ -93,7 +223,7 @@ export async function callByokCopilotText(
   model: string;
   usage: { inputTokens: number; outputTokens: number; costUsd: number };
 }> {
-  const model = params.model?.trim() || DEFAULT_PROVIDER_MODELS[params.provider];
+  let resolvedModel = params.model?.trim() || DEFAULT_PROVIDER_MODELS[params.provider];
   const timeoutMs = params.timeoutMs ?? 12000;
   const maxTokens = params.maxTokens ?? 700;
   const fetchImpl = params.fetchImpl ?? ((input, init) => fetch(input, init));
@@ -120,7 +250,7 @@ export async function callByokCopilotText(
           'anthropic-version': '2023-06-01',
         },
         body: JSON.stringify({
-          model,
+          model: resolvedModel,
           max_tokens: maxTokens,
           system: params.systemPrompt,
           messages,
@@ -139,10 +269,10 @@ export async function callByokCopilotText(
     inputTokens = data.usage?.input_tokens ?? inputTokens;
     outputTokens = data.usage?.output_tokens ?? estimateTokens(rawText);
   } else if (params.provider === 'gemini') {
-    const baseRoot = (
-      params.baseUrl?.trim() || 'https://generativelanguage.googleapis.com/v1beta/models'
-    ).replace(/\/+$/, '');
-    const endpoint = `${baseRoot}/${encodeURIComponent(model)}:generateContent`;
+    const baseRoot = (params.baseUrl?.trim() || GEMINI_DEFAULT_BASE_URL).replace(/\/+$/, '');
+    const explicitModel = params.model?.trim();
+    const initialModel = explicitModel || getCachedGeminiModel(baseRoot, params.apiKey) || DEFAULT_PROVIDER_MODELS.gemini;
+    const effectiveMaxOutputTokens = Math.max(maxTokens, 128);
     const contents = [
       ...history.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -150,33 +280,82 @@ export async function callByokCopilotText(
       })),
       { role: 'user', parts: [{ text: params.userMessage }] },
     ];
-    const res = await fetchWithTimeout(
-      fetchImpl,
-      endpoint,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-goog-api-key': params.apiKey,
+
+    const invokeGemini = async (candidateModel: string) => {
+      const endpoint = `${baseRoot}/${encodeURIComponent(candidateModel)}:generateContent`;
+      return fetchWithTimeout(
+        fetchImpl,
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-goog-api-key': params.apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: params.systemPrompt }] },
+            contents,
+            generationConfig: { maxOutputTokens: effectiveMaxOutputTokens, temperature: 0.35 },
+          }),
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: params.systemPrompt }] },
-          contents,
-          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.35 },
-        }),
-      },
-      timeoutMs
-    );
-    if (!res.ok) {
-      throw new Error(`HTTP_${res.status}`);
-    }
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        timeoutMs
+      );
     };
-    rawText = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '';
-    inputTokens = data.usageMetadata?.promptTokenCount ?? inputTokens;
-    outputTokens = data.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
+
+    const initialRes = await invokeGemini(initialModel);
+    if (initialRes.ok) {
+      const data = (await initialRes.json()) as GeminiGenerateResponse;
+      rawText = extractGeminiCandidateText(data);
+      inputTokens = data.usageMetadata?.promptTokenCount ?? inputTokens;
+      outputTokens = data.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
+      resolvedModel = initialModel;
+      if (!explicitModel) {
+        setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+      }
+    } else if (initialRes.status === 404 || (initialRes.status === 400 && !explicitModel)) {
+      const discovered = await discoverGeminiGenerateModels({
+        apiKey: params.apiKey,
+        baseUrl: baseRoot,
+        fetchImpl,
+        timeoutMs: Math.min(timeoutMs, 8000),
+      });
+      const fallbackCandidates = Array.from(new Set([...discovered, ...GEMINI_FALLBACK_MODELS]))
+        .filter((m) => m !== initialModel)
+        .slice(0, 4);
+
+      let lastErrorStatus = initialRes.status;
+      let succeeded = false;
+      for (const candidate of fallbackCandidates) {
+        const res = await invokeGemini(candidate);
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`HTTP_${res.status}`);
+        }
+        if (res.status === 404 || res.status === 429) {
+          lastErrorStatus = res.status;
+          continue;
+        }
+        if (!res.ok) {
+          throw new Error(`HTTP_${res.status}`);
+        }
+        const candData = (await res.json()) as GeminiGenerateResponse;
+        const candText = extractGeminiCandidateText(candData);
+        if (!cleanAiOutputText(candText)) {
+          continue;
+        }
+        rawText = candText;
+        inputTokens = candData.usageMetadata?.promptTokenCount ?? inputTokens;
+        outputTokens = candData.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
+        resolvedModel = candidate;
+        setCachedGeminiModel(baseRoot, params.apiKey, candidate);
+        succeeded = true;
+        break;
+      }
+      if (!succeeded) {
+        throw new Error(`HTTP_${lastErrorStatus}`);
+      }
+    } else {
+      throw new Error(`HTTP_${initialRes.status}`);
+    }
   } else {
     const defaultEndpoint =
       params.provider === 'openrouter'
@@ -205,7 +384,7 @@ export async function callByokCopilotText(
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model,
+          model: resolvedModel,
           max_tokens: maxTokens,
           temperature: 0.35,
           messages,
@@ -233,7 +412,7 @@ export async function callByokCopilotText(
   return {
     text: sanitized,
     provider: params.provider,
-    model,
+    model: resolvedModel,
     usage: { inputTokens, outputTokens, costUsd },
   };
 }
@@ -250,38 +429,53 @@ export async function testByokProviderConnection(
   statusCode?: number;
   detail: string;
 }> {
-  const model = params.model?.trim() || DEFAULT_PROVIDER_MODELS[params.provider];
+  const fallbackModel = params.model?.trim() || DEFAULT_PROVIDER_MODELS[params.provider];
   try {
-    await callByokCopilotText({
+    const result = await callByokCopilotText({
       ...params,
-      model,
-      timeoutMs: params.timeoutMs ?? 6000,
-      maxTokens: 16,
+      model: params.model,
+      timeoutMs: params.timeoutMs ?? 12000,
+      maxTokens: 64,
       systemPrompt: 'Respond with one word: OK',
       userMessage: 'OK',
     });
     return {
       reachable: true,
       provider: params.provider,
-      model,
+      model: result.model,
       statusCode: 200,
-      detail: `Koneksi ke ${params.provider} (${model}) aktif dan siap digunakan.`,
+      detail: `Koneksi ke ${params.provider} (${result.model}) aktif dan siap digunakan.`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'UNKNOWN';
     const match = msg.match(/^HTTP_(\d+)$/);
     const statusCode = match ? Number(match[1]) : undefined;
+    let detail: string;
+    if (statusCode === 401 || statusCode === 403) {
+      detail = 'Kunci layanan AI ditolak oleh penyedia. Periksa kembali kunci yang dimasukkan.';
+    } else if (params.provider === 'openrouter' && statusCode === 404) {
+      detail =
+        'Model gratis OpenRouter (openrouter/free) belum mendapat jalur aktif. Buka https://openrouter.ai/settings/privacy lalu aktifkan izin model gratis (Free model publication), kemudian klik Uji Koneksi lagi.';
+    } else if (params.provider === 'openrouter' && statusCode === 402) {
+      detail =
+        'Saldo kredit OpenRouter tidak mencukupi. Pastikan akun OpenRouter tidak bersaldo negatif lalu coba lagi. Mode standar sekolah tetap aktif.';
+    } else if (params.provider === 'gemini' && statusCode === 429) {
+      detail =
+        'Kuota sementara Google Gemini penuh (429). Tunggu sekitar 1 menit lalu klik Uji Koneksi lagi, atau periksa status proyek di Google AI Studio.';
+    } else if (statusCode === 404) {
+      detail =
+        'Model AI pada layanan ini tidak tersedia (404). Periksa kembali proyek atau pengaturan layanan AI Anda. Mode standar sekolah tetap aktif.';
+    } else if (statusCode) {
+      detail = `Penyedia AI merespons dengan status ${statusCode}. Mode standar sekolah tetap aktif.`;
+    } else {
+      detail = 'Penyedia AI belum dapat dihubungi saat ini. Mode standar sekolah tetap aman digunakan.';
+    }
     return {
       reachable: false,
       provider: params.provider,
-      model,
+      model: fallbackModel,
       statusCode,
-      detail:
-        statusCode === 401 || statusCode === 403
-          ? 'Kunci layanan AI ditolak oleh penyedia. Periksa kembali kunci yang dimasukkan.'
-          : statusCode
-            ? `Penyedia AI merespons dengan status ${statusCode}. Mode standar sekolah tetap aktif.`
-            : 'Penyedia AI belum dapat dihubungi saat ini. Mode standar sekolah tetap aman digunakan.',
+      detail,
     };
   }
 }
@@ -326,7 +520,7 @@ export class ByokHttpAIGateway implements AIGateway {
         'Use ASCII hyphen - only, never Unicode dashes.';
       const res = await callByokCopilotText({
         ...this.config,
-        model: this.config.model || params.modelAlias,
+        model: this.config.model,
         systemPrompt: jsonInstruction,
         userMessage: params.untrustedXmlPayload,
         maxTokens: 600,

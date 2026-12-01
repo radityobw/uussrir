@@ -1,14 +1,93 @@
 import { sanitizeCopilotMarkdown } from '@uussrir/validators';
-import type { ByokProviderName, ByokProviderRuntimeConfig } from './byok-ai-gateway.js';
+import {
+  discoverGeminiGenerateModels,
+  extractGeminiCandidateText,
+  getCachedGeminiModel,
+  setCachedGeminiModel,
+  type ByokProviderName,
+  type ByokProviderRuntimeConfig,
+} from './byok-ai-gateway.js';
 import type { OCRAdapter, STTAdapter } from './interfaces.js';
 
 const DEFAULT_OCR_MODELS: Record<ByokProviderName, string> = {
   openai: 'gpt-4o-mini',
-  openrouter: 'openai/gpt-4o-mini',
+  openrouter: 'openrouter/free',
   anthropic: 'claude-3-5-haiku-latest',
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-2.5-flash',
   local: 'llama3.1',
 };
+
+const GEMINI_MULTIMODAL_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'];
+
+async function postGeminiMultimodalWithDiscovery(params: {
+  apiKey: string;
+  explicitModel?: string;
+  baseUrl?: string;
+  body: Record<string, unknown>;
+  fetchImpl: typeof fetch;
+  timeoutMs: number;
+}): Promise<string | null> {
+  const baseRoot = (
+    params.baseUrl?.trim() || 'https://generativelanguage.googleapis.com/v1beta/models'
+  ).replace(/\/+$/, '');
+  const initialModel =
+    params.explicitModel?.trim() ||
+    getCachedGeminiModel(baseRoot, params.apiKey) ||
+    DEFAULT_OCR_MODELS.gemini;
+
+  const postCandidate = async (candidateModel: string) => {
+    const endpoint = `${baseRoot}/${encodeURIComponent(candidateModel)}:generateContent`;
+    return params.fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-goog-api-key': params.apiKey,
+      },
+      body: JSON.stringify(params.body),
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+  };
+
+  const initialRes = await postCandidate(initialModel);
+  if (initialRes.ok) {
+    const data = (await initialRes.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+    };
+    const text = extractGeminiCandidateText(data);
+    if (text && !params.explicitModel?.trim()) {
+      setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+    }
+    return text || null;
+  }
+
+  if (initialRes.status !== 404 && !(initialRes.status === 400 && !params.explicitModel?.trim())) {
+    return null;
+  }
+
+  const discovered = await discoverGeminiGenerateModels({
+    apiKey: params.apiKey,
+    baseUrl: baseRoot,
+    fetchImpl: params.fetchImpl,
+    timeoutMs: Math.min(params.timeoutMs, 8000),
+  });
+  const candidates = Array.from(new Set([...discovered, ...GEMINI_MULTIMODAL_FALLBACKS]))
+    .filter((m) => m !== initialModel)
+    .slice(0, 3);
+
+  for (const candidate of candidates) {
+    const res = await postCandidate(candidate);
+    if (!res.ok) continue;
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+    };
+    const text = extractGeminiCandidateText(data);
+    if (!text) continue;
+    setCachedGeminiModel(baseRoot, params.apiKey, candidate);
+    return text;
+  }
+
+  return null;
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
@@ -140,17 +219,11 @@ export class ByokHttpOCRAdapter implements OCRAdapter {
       let rawResponseText = '';
 
       if (this.config.provider === 'gemini') {
-        const baseRoot = (
-          this.config.baseUrl?.trim() || 'https://generativelanguage.googleapis.com/v1beta/models'
-        ).replace(/\/+$/, '');
-        const endpoint = `${baseRoot}/${encodeURIComponent(model)}:generateContent`;
-        const res = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'x-goog-api-key': this.config.apiKey,
-          },
-          body: JSON.stringify({
+        const text = await postGeminiMultimodalWithDiscovery({
+          apiKey: this.config.apiKey,
+          explicitModel: this.config.model,
+          baseUrl: this.config.baseUrl,
+          body: {
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [
               {
@@ -166,16 +239,14 @@ export class ByokHttpOCRAdapter implements OCRAdapter {
               temperature: 0.1,
               responseMimeType: 'application/json',
             },
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
+          },
+          fetchImpl,
+          timeoutMs,
         });
-        if (!res.ok) {
+        if (!text) {
           return this.fallback.extractHandwriting(params);
         }
-        const data = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        rawResponseText = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '';
+        rawResponseText = text;
       } else if (this.config.provider === 'anthropic') {
         const url = (this.config.baseUrl?.trim() || 'https://api.anthropic.com/v1/messages').replace(/\/+$/, '');
         const res = await fetchImpl(url, {
@@ -392,24 +463,17 @@ export class ByokHttpSTTAdapter implements STTAdapter {
       }
 
       if (this.config.provider === 'gemini') {
-        const model = this.config.model?.trim() || DEFAULT_OCR_MODELS.gemini;
-        const baseRoot = (
-          this.config.baseUrl?.trim() || 'https://generativelanguage.googleapis.com/v1beta/models'
-        ).replace(/\/+$/, '');
-        const endpoint = `${baseRoot}/${encodeURIComponent(model)}:generateContent`;
         const base64Audio = bytesToBase64(bytesCopy);
         const prompt =
           `Transcribe this student audio recording accurately (language mode: ${params.language}). ` +
           'Use ASCII hyphen - only, never Unicode dashes. ' +
           'Return strictly valid JSON: {"transcript":"...","confidenceScore":0.9,"segments":[{"startSec":0,"endSec":4,"text":"..."}]}.';
 
-        const res = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'x-goog-api-key': this.config.apiKey,
-          },
-          body: JSON.stringify({
+        const rawResponseText = await postGeminiMultimodalWithDiscovery({
+          apiKey: this.config.apiKey,
+          explicitModel: this.config.model,
+          baseUrl: this.config.baseUrl,
+          body: {
             contents: [
               {
                 role: 'user',
@@ -424,17 +488,13 @@ export class ByokHttpSTTAdapter implements STTAdapter {
               temperature: 0.1,
               responseMimeType: 'application/json',
             },
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
+          },
+          fetchImpl,
+          timeoutMs,
         });
-        if (!res.ok) {
+        if (!rawResponseText) {
           return this.fallback.transcribeAudio(params);
         }
-        const data = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const rawResponseText =
-          data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '';
         const parsed = parseJsonObject(rawResponseText);
         if (!parsed || typeof parsed.transcript !== 'string') {
           return this.fallback.transcribeAudio(params);

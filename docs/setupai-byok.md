@@ -12,10 +12,10 @@ Sesuai kode resmi di `packages/adapters/src/byok-ai-gateway.ts` dan `packages/ad
 
 | Layanan AI | Model Bawaan di Portal | Chat Asisten & Koreksi Esai | Foto-ke-Teks (Tulisan Tangan) | Suara-ke-Teks (Rekaman Speaking) | Biaya & Kuota |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Google Gemini** (Rekomendasi Utama) | `gemini-2.0-flash` | Penuh | Penuh | Penuh | Tersedia **tingkat gratis (Free Tier)** lewat Google AI Studio; cocok untuk pemakaian harian guru |
+| **Google Gemini** (Rekomendasi Utama) | `gemini-2.5-flash` (dengan deteksi otomatis model aktif bila versi lama dipensiunkan) | Penuh | Penuh | Penuh | Tersedia **tingkat gratis (Free Tier)** lewat Google AI Studio; cocok untuk pemakaian harian guru |
 | **OpenAI** | `gpt-4o-mini` & `whisper-1` | Penuh | Penuh | Penuh | Prabayar (isi saldo minimum USD 5 di OpenAI Platform) |
 | **Anthropic Claude** | `claude-3-5-haiku-latest` | Penuh | Penuh | Fallback lokal | Prabayar (isi saldo kredit di Anthropic Console) |
-| **OpenRouter** | `openai/gpt-4o-mini` | Penuh | Penuh | Fallback lokal | Prabayar fleksibel (banyak pilihan model dalam satu saldo) |
+| **OpenRouter** | `openrouter/free` (router model gratis otomatis Rp 0) | Penuh | Tergantung rute model `:free` | Fallback lokal | Gratis (`openrouter/free`), cukup aktifkan izin *Free model publication* di `https://openrouter.ai/settings/privacy` jika muncul `404` |
 
 **Kesimpulan pilihan paling praktis:** Pilih **Google Gemini** karena mudah dibuat dengan akun Google biasa, gratis untuk kuota dasar, dan langsung mengaktifkan keempat kemampuan penuh termasuk Foto-ke-Teks dan Suara-ke-Teks Bahasa Inggris.
 
@@ -96,8 +96,11 @@ Portal ini sudah menerapkan pengamanan berlapis sesuai standar **UU PDP**:
    - Pastikan dropdown **Layanan AI** persis sama dengan asal kunci (kunci `AIza...` wajib memakai **Google Gemini**, jangan tertukar memilih OpenAI).
    - Pastikan tidak ada spasi terbawa saat menyalin kunci.
    - Pada **Google Gemini**, cek ulang di Google AI Studio bahwa API Key belum dihapus atau dibatasi domain (*HTTP referrer restriction*). Karena permintaan dikirim dari **server Cloudflare Worker**, API key **tidak boleh** diberi pembatasan *HTTP referrer* browser.
-2. **Muncul error `429` (*Kuota atau batas habis*):**
+2. **Muncul error `404` (*Model tidak tersedia*):**
+   - Pada **Google Gemini**, portal otomatis menanyakan daftar model aktif (`/v1beta/models`) saat mendapat `404` dan beralih ke model Flash aktif terbaru. Jika masih `404`, pastikan API Key berasal dari proyek Google AI Studio yang aktif.
+   - Pada **OpenRouter**, portal memakai router gratis `openrouter/free`. Buka **`https://openrouter.ai/settings/privacy`** lalu aktifkan izin publikasi/model gratis (*Free model publication*) agar jalur `:free` aktif, kemudian klik **Uji Koneksi** lagi.
+3. **Muncul error `429` (*Kuota atau batas habis*):**
    - Untuk **Google Gemini Free Tier**, tunggu 1 menit lalu coba ulang jika terlalu banyak klik beruntun (rate limit per menit), atau pastikan kuota harian belum habis.
-   - Untuk **OpenAI / Anthropic / OpenRouter**, cek apakah saldo *Billing / Credits* Anda sudah terisi atau habis.
-3. **Cara mengganti kunci lama atau memutus sambungan:**
+   - Untuk **OpenAI / Anthropic / OpenRouter**, cek apakah saldo *Billing / Credits* Anda sudah terisi atau tidak bersaldo negatif.
+4. **Cara mengganti kunci lama atau memutus sambungan:**
    - Di daftar **Layanan AI Terhubung**, klik tombol merah **`Hapus`** pada kartu kunci lama untuk mencabutnya langsung, lalu simpan kunci yang baru. Jika seluruh kunci dihapus, Asisten Mengajar otomatis kembali berjalan aman menggunakan **Mode Standar Sekolah**.

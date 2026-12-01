@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
   ByokHttpOCRAdapter,
   ByokHttpSTTAdapter,
+  clearCachedGeminiModels,
   createWorkerAdapters,
 } from '@uussrir/adapters/worker';
 import { applyOcrPiiHeaderMask, parseEnv } from '@uussrir/validators';
@@ -155,6 +156,57 @@ describe('Phase 68: Real Vision OCR & Audio STT via Encrypted BYOK with UU PDP G
     });
     expect(fallbackOut.text).toBe('Fallback readable sentence.');
     expect(fallbackOut.confidenceScore).toBe(0.89);
+
+    clearCachedGeminiModels();
+    try {
+      const discoveryOcr = new ByokHttpOCRAdapter({
+        provider: 'gemini',
+        apiKey: 'AIzaOcrDiscovery9999',
+        fetchImpl: (async (input: string | URL | Request) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.endsWith('/v1beta/models')) {
+            return new Response(
+              JSON.stringify({
+                models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }],
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes('/gemini-3.8-flash:generateContent')) {
+            return new Response(
+              JSON.stringify({
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        { text: 'ocr thought', thought: true },
+                        {
+                          text: JSON.stringify({
+                            text: 'Banten Lama is located in Serang.',
+                            confidenceScore: 0.96,
+                            lowConfidenceSpans: [],
+                          }),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response('Not found', { status: 404 });
+        }) as unknown as typeof fetch,
+      });
+      const recoveredOcr = await discoveryOcr.extractHandwriting({
+        maskedBytes: sampleImage,
+        mimeType: 'image/jpeg',
+      });
+      expect(recoveredOcr.text).toBe('Banten Lama is located in Serang.');
+      expect(recoveredOcr.confidenceScore).toBe(0.96);
+    } finally {
+      clearCachedGeminiModels();
+    }
   });
 
   it('calls OpenAI Whisper FormData and Gemini Audio in ByokHttpSTTAdapter and falls back on unsupported providers', async () => {

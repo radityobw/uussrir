@@ -3,6 +3,8 @@ import { SafeRuleBasedAIGateway } from './ai-gateway.js';
 import {
   ByokHttpAIGateway,
   callByokCopilotText,
+  clearCachedGeminiModels,
+  discoverGeminiGenerateModels,
   testByokProviderConnection,
 } from './byok-ai-gateway.js';
 import {
@@ -76,9 +78,11 @@ export {
   ByokHttpOCRAdapter,
   ByokHttpSTTAdapter,
   callByokCopilotText,
+  clearCachedGeminiModels,
   CloudflareEdgeCacheAdapter,
   createAltchaChallenge,
   DisabledCaptchaAdapter,
+  discoverGeminiGenerateModels,
   LocalDeterministicOCRAdapter,
   LocalDeterministicSTTAdapter,
   LocalHashEmbeddingAdapter,
