@@ -1,0 +1,42 @@
+name: Laporan Bug (Bug Report)
+description: Laporkan error, masalah tampilan lintas perangkat, atau perilaku yang tidak sesuai di Uus Teaching Workspace.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Terima kasih telah melaporkan kendala pada Uus Teaching Workspace. Untuk kerentanan keamanan atau kebocoran data pribadi (UU PDP), jangan buat issue publik melainkan ikuti `SECURITY.md`.
+  - type: dropdown
+    id: zone
+    attributes:
+      label: Zona / Modul Terdampak
+      options:
+        - Portofolio Publik (uussrir.my.id)
+        - Portal Guru & Meja Kerja (app.uussrir.my.id)
+        - Portal Siswa & Ruang Ujian
+        - Domain Berkas Terisolasi (files.uussrir.my.id)
+        - Asisten Mengajar (AI)
+        - Lainnya / Backend
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Ringkasan Masalah
+      description: Jelaskan secara jelas apa yang terjadi.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Langkah Reproduksi
+      description: Tuliskan urutan langkah hingga masalah muncul.
+      placeholder: |
+        1. Masuk ke halaman...
+        2. Klik tombol...
+        3. Muncul pesan error...
+  - type: input
+    id: device
+    attributes:
+      label: Perangkat & Browser
+      placeholder: "Contoh: Android Chrome 360px / Windows Edge 1280px"

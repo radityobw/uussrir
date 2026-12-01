@@ -1,0 +1,87 @@
+name: Release & Verify Uus Teaching Workspace
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag rilis opsional (contoh: v2.0.0) untuk memverifikasi VERSION dan melampirkan artefak SHA256SUMS.txt"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-release:
+    name: Verify QA, Build Bundles & Publish Release Checksums
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify VERSION matches release tag
+        id: tag
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          PUSH_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="${EVENT_TAG:-${PUSH_TAG:-${DISPATCH_TAG:-}}}"
+          APP_VER="$(tr -d '[:space:]' < VERSION)"
+          echo "app_version=${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${TAG_NAME:-v${APP_VER}}" >> "$GITHUB_OUTPUT"
+          if [ -n "$TAG_NAME" ] && [ "$TAG_NAME" != "v${APP_VER}" ]; then
+            echo "ERROR: Tag '$TAG_NAME' does not match VERSION 'v${APP_VER}'."
+            exit 1
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build, Typecheck, Vitest & Anti-AI-Slop Gate
+        run: |
+          set -euo pipefail
+          pnpm run build
+          pnpm run typecheck
+          pnpm run test
+          pwsh -NoProfile -File .agents/skills/anti-ai-slop-editorial/scripts/check_ai_slop.ps1
+          pwsh -NoProfile -File .agents/skills/uussrir-public-repo-secret-pii-guard/scripts/check_public_repo_hygiene.ps1
+
+      - name: Package release bundles & SHA256SUMS
+        run: |
+          set -euo pipefail
+          mkdir -p release-dist
+          TAG_LABEL="${{ steps.tag.outputs.release_tag }}"
+          tar -czf "release-dist/uussrir-portfolio-${TAG_LABEL}.tar.gz" -C apps/portfolio dist
+          tar -czf "release-dist/uussrir-web-${TAG_LABEL}.tar.gz" -C apps/web dist
+          cp VERSION CHANGELOG.md CITATION.cff SECURITY.md LICENSE release-dist/
+          (cd release-dist && sha256sum ./* > SHA256SUMS.txt)
+          cat release-dist/SHA256SUMS.txt
+
+      - name: Upload GitHub Release assets on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-dist/*.tar.gz
+            release-dist/SHA256SUMS.txt
+          generate_release_notes: true

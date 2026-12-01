@@ -102,9 +102,91 @@ describe('Phase 60 Gate: Complete ReactBits Suite, ScrollStack, CardNav & GitHub
     expect(examSrc).not.toContain('BorderGlow');
 
     expect(agentsMd).toContain('Sinkronisasi GitHub Setiap Deploy');
+    expect(agentsMd).toContain('uussrir-github-deploy-sync.md');
+    expect(agentsMd).toContain('uussrir-github-deploy-sync');
     expect(agentsMd).not.toMatch(/[\u2013\u2014]/);
+    const githubSyncRule = readRepo('.agents/rules/uussrir-github-deploy-sync.md');
+    const githubSyncSkill = readRepo('.agents/skills/uussrir-github-deploy-sync/SKILL.md');
+    expect(githubSyncRule).toContain('trigger: always_on');
+    expect(githubSyncRule).toContain('origin/main');
+    expect(githubSyncRule).toContain('origin/dev');
+    expect(githubSyncSkill).toContain('name: uussrir-github-deploy-sync');
+    expect(githubSyncSkill).toContain('origin/main');
+    expect(githubSyncSkill).toContain('origin/dev');
+    expect(githubSyncRule).not.toMatch(/[\u2013\u2014]/);
+    expect(githubSyncSkill).not.toMatch(/[\u2013\u2014]/);
     for (const src of [webMicro, webApp, webDash, webCss]) {
       expect(src).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+
+  it('ships complete repository governance, security policy, release automation, and relative README links', () => {
+    const requiredFiles = [
+      'VERSION',
+      'LICENSE',
+      'SECURITY.md',
+      'CONTRIBUTING.md',
+      'CHANGELOG.md',
+      'CITATION.cff',
+      '.editorconfig',
+      '.gitattributes',
+      '.dockerignore',
+      '.github/dependabot.yml',
+      '.github/secret_scanning.yml',
+      '.github/pull_request_template.md',
+      '.github/ISSUE_TEMPLATE/bug_report.yml',
+      '.github/ISSUE_TEMPLATE/feature_request.yml',
+      '.github/ISSUE_TEMPLATE/config.yml',
+      '.github/workflows/release.yml',
+      'docs/setupcustomemail.md',
+      'docs/setupai-byok.md',
+    ];
+
+    for (const relPath of requiredFiles) {
+      expect(fs.existsSync(path.join(ROOT_DIR, relPath)), `Missing ${relPath}`).toBe(true);
+    }
+
+    const version = readRepo('VERSION').trim();
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+
+    const citation = readRepo('CITATION.cff');
+    expect(citation).toContain(`version: "${version}"`);
+
+    const changelog = readRepo('CHANGELOG.md');
+    expect(changelog).toContain(`[${version}]`);
+
+    const readme = readRepo('README.md');
+    expect(readme).not.toContain('file:///');
+
+    const license = readRepo('LICENSE');
+    expect(license).toContain('Radityo Budi Waskito (radityobw)');
+    expect(license).toContain('Non-Commercial');
+    expect(license).not.toContain('MIT License');
+
+    const secretGuardRule = readRepo('.agents/rules/uussrir-public-repo-secret-pii-guard.md');
+    const secretGuardSkill = readRepo('.agents/skills/uussrir-public-repo-secret-pii-guard/SKILL.md');
+    const secretGuardScript = readRepo('.agents/skills/uussrir-public-repo-secret-pii-guard/scripts/check_public_repo_hygiene.ps1');
+    const ciWorkflow = readRepo('.github/workflows/ci.yml');
+    expect(secretGuardRule).toContain('trigger: always_on');
+    expect(secretGuardRule).toContain('UU PDP');
+    expect(secretGuardSkill).toContain('name: uussrir-public-repo-secret-pii-guard');
+    expect(secretGuardScript).toContain('ALL PUBLIC REPO SECRET & PII HYGIENE CHECKS PASSED');
+    expect(ciWorkflow).toContain('check_public_repo_hygiene.ps1');
+
+    const markdownFiles = [
+      'README.md',
+      'SECURITY.md',
+      'CONTRIBUTING.md',
+      'CHANGELOG.md',
+      'docs/setupcustomemail.md',
+      'docs/setupai-byok.md',
+      '.github/pull_request_template.md',
+      '.agents/rules/uussrir-public-repo-secret-pii-guard.md',
+      '.agents/skills/uussrir-public-repo-secret-pii-guard/SKILL.md',
+    ];
+    for (const mdPath of markdownFiles) {
+      const content = readRepo(mdPath);
+      expect(content).not.toMatch(/[\u2013\u2014]/);
     }
   });
 });

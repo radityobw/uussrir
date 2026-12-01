@@ -1,0 +1,58 @@
+Uus Teaching Workspace - Source-Available Non-Commercial Attribution License
+============================================================================
+
+Copyright (c) 2026 Radityo Budi Waskito (radityobw)
+All Rights Reserved.
+
+Project Origin : https://github.com/radityobw/uussrir
+Production Hub : https://uussrir.my.id
+
+1. Ownership & Closed License Scope
+-----------------------------------
+This repository, including all source code, architecture, documentation,
+configurations, UI designs, custom prompts, and branding/3D assets (such as
+uussrir.glb and logo files), is proprietary, closed-licensed, source-available
+work owned by Radityo Budi Waskito (radityobw). It is NOT open-source under
+MIT, Apache, GPL, or any commercial-use permissive license.
+
+2. Permitted Viewing & Non-Commercial Reference
+-----------------------------------------------
+You are permitted to:
+  - Read and inspect this public repository strictly for personal learning,
+    academic review, security auditing of this project, or portfolio
+    evaluation.
+  - Reference or quote brief non-commercial excerpts strictly in accordance
+    with Section 4 (Mandatory Attribution).
+
+3. Strictly Prohibited Uses (No Commercial Use)
+-----------------------------------------------
+Without prior explicit written permission from Radityo Budi Waskito
+(radityobw), you may NOT:
+  - Use, copy, modify, host, sublicense, sell, rent, or redistribute any
+    portion of this software or its assets for commercial purposes, paid
+    services, SaaS products, client work, or monetary gain (direct or indirect).
+  - Rebrand, strip attribution from, or republish this codebase as your own
+    product, template, or portfolio project.
+  - Train commercial models or commercial datasets on non-public data or
+    proprietary assets associated with this project.
+
+4. Mandatory Attribution When Sharing
+-------------------------------------
+For any non-commercial sharing, citation, fork reference, educational demo, or
+screenshot/snippet publication explicitly permitted under these terms, you MUST
+prominently credit the original author and source repository as:
+
+  "Source: Radityo Budi Waskito (radityobw) - https://github.com/radityobw/uussrir"
+
+Removing or obscuring copyright headers, author credits, or repository links
+is strictly prohibited.
+
+5. Disclaimer of Warranty
+-------------------------
+This software and documentation are provided "AS IS", without warranty of any
+kind, express or implied. In no event shall the author or copyright holder be
+liable for any claim, damages, or other liability arising from inspection or
+use of this repository.
+
+For commercial licensing or partnership inquiries, contact:
+radityobudiw@gmail.com (https://github.com/radityobw)

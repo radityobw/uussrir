@@ -1,0 +1,17 @@
+name: Usulan Fitur / Perbaikan UX
+description: Ajukan ide peningkatan fitur pengajaran, alur RPM/Asesmen, atau kemudahan penggunaan untuk Ibu Uus.
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Kebutuhan & Tujuan
+      description: Jelaskan fitur atau peningkatan UX yang diinginkan serta manfaatnya bagi guru/siswa.
+    validations:
+      required: true
+  - type: textarea
+    id: copilot
+    attributes:
+      label: Paritas Asisten Mengajar & Bahasa Awam
+      description: Jika relevan, jelaskan bagaimana fitur ini dapat dijalankan lewat Asisten Mengajar serta label awam yang sesuai.

@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use Uus Teaching Workspace in educational technology or software engineering references, please cite it using the metadata below."
+title: "Uus Teaching Workspace (uussrir.my.id): Portable 4-Zone English Teaching Portal, Live Classroom Engine & UU PDP Compliant School Workspace"
+type: software
+version: "2.0.0"
+date-released: "2026-12-02"
+license-url: "https://github.com/radityobw/uussrir/blob/main/LICENSE"
+repository-code: "https://github.com/radityobw/uussrir"
+url: "https://uussrir.my.id"
+authors:
+  - family-names: "Waskito"
+    given-names: "Radityo Budi"
+  - family-names: "Rahayuningsih"
+    given-names: "Uus Sri"
+keywords:
+  - edtech
+  - english-teaching
+  - cloudflare-workers
+  - react
+  - hono
+  - postgresql
+  - drizzle-orm
+  - threejs
+  - uu-pdp
+  - portfolio

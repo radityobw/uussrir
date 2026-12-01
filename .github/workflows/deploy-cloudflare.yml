@@ -56,19 +56,45 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check Cloudflare deployment secrets
+        id: cf-secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "ERROR: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets are required."
+              exit 1
+            fi
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Cloudflare GitHub Deploy Skipped (Pending Secrets)"
+              echo ""
+              echo "Secrets \`CLOUDFLARE_API_TOKEN\` and \`CLOUDFLARE_ACCOUNT_ID\` are not set in GitHub Actions."
+              echo "Verification job passed cleanly; deploy directly via \`infra/scripts/deploy-cloudflare.ps1\` or add the repository secrets."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
       - name: Setup pnpm
+        if: steps.cf-secrets.outputs.configured == 'true'
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js 22
+        if: steps.cf-secrets.outputs.configured == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
 
       - name: Install dependencies
+        if: steps.cf-secrets.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Resolve target environment
+        if: steps.cf-secrets.outputs.configured == 'true'
         id: target
         shell: bash
         run: |
@@ -91,15 +117,18 @@ jobs:
           fi
 
       - name: Build packages and portal SPA
+        if: steps.cf-secrets.outputs.configured == 'true'
         run: pnpm --filter @uussrir/validators --filter @uussrir/adapters --filter @uussrir/db --filter @uussrir/web run build
 
-      - name: Deploy app and portfolio Workers to Cloudflare
+      - name: Deploy app, portfolio, and files Workers to Cloudflare
+        if: steps.cf-secrets.outputs.configured == 'true'
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PROD_AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           PROD_ENCRYPTION_MASTER_KEY: ${{ secrets.ENCRYPTION_MASTER_KEY }}
+          PROD_FILES_SIGNING_SECRET: ${{ secrets.FILES_SIGNING_SECRET }}
           STG_AUTH_SECRET: ${{ secrets.STG_AUTH_SECRET }}
           STG_ENCRYPTION_MASTER_KEY: ${{ secrets.STG_ENCRYPTION_MASTER_KEY }}
           PROD_APP_URL: ${{ vars.PROD_APP_URL }}
@@ -174,6 +203,14 @@ jobs:
 
           npx --yes wrangler deploy --config apps/portfolio/wrangler.jsonc ${WRANGLER_ENV_ARGS[@]+"${WRANGLER_ENV_ARGS[@]}"} \
             --var "APP_BASE_URL:${DEPLOYED_APP_URL}"
+
+          if [ "${TARGET_ENV}" = "prod" ] && [ -f "apps/files-worker/wrangler.jsonc" ]; then
+            npx --yes wrangler deploy --config apps/files-worker/wrangler.jsonc
+            if [ -n "${PROD_FILES_SIGNING_SECRET:-}" ]; then
+              printf '%s' "${PROD_FILES_SIGNING_SECRET}" | npx --yes wrangler secret put FILES_SIGNING_SECRET --config apps/files-worker/wrangler.jsonc
+              printf '%s' "${PROD_FILES_SIGNING_SECRET}" | npx --yes wrangler secret put FILES_SIGNING_SECRET --config apps/api-worker/wrangler.jsonc --env=
+            fi
+          fi
 
           {
             echo "### Cloudflare Workers Deployed (${TARGET_ENV})"

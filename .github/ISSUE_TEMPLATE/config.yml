@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Laporkan Celah Keamanan / Privasi UU PDP
+    url: https://github.com/radityobw/uussrir/security/advisories/new
+    about: Gunakan Private Vulnerability Reporting (jangan membuka issue publik untuk kerentanan keamanan).
+  - name: Portal Produksi (uussrir.my.id)
+    url: https://uussrir.my.id
+    about: Halaman portofolio publik dan gerbang masuk portal pengajaran SMP Negeri 4 Kota Serang.

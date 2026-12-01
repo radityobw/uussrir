@@ -9,6 +9,7 @@
     "test": "node node_modules/vitest/vitest.mjs run --root apps/api-worker --config vitest.config.ts",
     "qa": "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/uussrir-phase-gate-qa/scripts/verify_phase.ps1",
     "lint:slop": "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/anti-ai-slop-editorial/scripts/check_ai_slop.ps1",
+    "lint:secrets": "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/uussrir-public-repo-secret-pii-guard/scripts/check_public_repo_hygiene.ps1",
     "security:scan": "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/uussrir-phase-gate-qa/scripts/run_security_scan.ps1",
     "dev:portfolio": "pnpm --filter @uussrir/portfolio dev",
     "dev:web": "pnpm --filter @uussrir/web dev",

@@ -14,4 +14,16 @@ coverage
 .env.cf.secrets
 .env.files.secrets
 *.cf-secrets*
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.dump.enc
+*.backup.sql
+backup-*.json
+backup-*.enc.json
+*.sqlite
+*.sqlite3
+*.db
 

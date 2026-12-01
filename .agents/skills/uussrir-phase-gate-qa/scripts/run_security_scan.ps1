@@ -6,7 +6,10 @@ Write-Output '==> [1/4] Running Anti-AI-Slop & UU PDP Lint...'
 & 'd:\Downloads\uussrir\.agents\skills\anti-ai-slop-editorial\scripts\check_ai_slop.ps1'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Output '==> [2/4] Running built-in secret & isolation header audit...'
+Write-Output '==> [2/4] Running built-in public-repo secret, PII, & isolation header audit...'
+& 'd:\Downloads\uussrir\.agents\skills\uussrir-public-repo-secret-pii-guard\scripts\check_public_repo_hygiene.ps1'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 $scanErrors = @()
 $scanDirs = @('d:\Downloads\uussrir\apps', 'd:\Downloads\uussrir\packages')
 $secretPatterns = @(
