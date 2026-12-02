@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ByokHttpAIGateway,
   callByokCopilotText,
@@ -645,5 +645,102 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
     expect(settingsSrc).toContain('testAiProviderApi');
     expect(settingsSrc).not.toContain('BYOK');
     expect(apiClientSrc).toContain('testAiProviderApi');
+  });
+
+  it('routes casual greetings to warm general_chat and fails over across saved providers without stiff prompts', async () => {
+    const { app } = await buildTestApp();
+    const ownerCookie = await loginAs(app, 'uussrir', 'GuruUus!2026');
+
+    const greetingRes = await app.request('/api/v1/ai/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: ownerCookie },
+      body: JSON.stringify({ message: 'halo', effort: 'Mendalam', style: 'bilingual' }),
+    });
+    expect(greetingRes.status).toBe(200);
+    const greetingJson = (await greetingRes.json()) as {
+      toolName: string;
+      reply: string;
+      actionRoute?: string;
+    };
+    expect(greetingJson.toolName).toBe('general_chat');
+    expect(greetingJson.reply).toContain('Ibu Uus');
+    expect(greetingJson.reply).not.toContain('ditemukan 0 materi aktif');
+    expect(greetingJson.actionRoute).toBeUndefined();
+
+    // Save 2 providers: OpenRouter (older fallback) + Gemini (newer primary that fails with 503)
+    const saveOpenRouter = await app.request('/api/v1/ai/providers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: ownerCookie },
+      body: JSON.stringify({
+        provider: 'openrouter',
+        apiKey: 'sk-or-chat-failover-1234',
+        dailyBudgetUsd: 5,
+        monthlyBudgetUsd: 50,
+      }),
+    });
+    expect(saveOpenRouter.status).toBe(201);
+
+    const saveGemini = await app.request('/api/v1/ai/providers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: ownerCookie },
+      body: JSON.stringify({
+        provider: 'gemini',
+        apiKey: 'AIzaPrimaryFailing5678',
+        dailyBudgetUsd: 5,
+        monthlyBudgetUsd: 50,
+      }),
+    });
+    expect(saveGemini.status).toBe(201);
+
+    const capturedOpenRouterPrompts: string[] = [];
+    const mockedFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response('Gemini overloaded', { status: 503 });
+      }
+      if (url.includes('openrouter.ai/api/v1/chat/completions')) {
+        const body = JSON.parse(String(init?.body)) as { messages?: Array<{ role: string; content: string }> };
+        capturedOpenRouterPrompts.push((body.messages ?? []).map((m) => m.content).join('\n'));
+        return new Response(
+          JSON.stringify({
+            model: 'google/gemma-3-27b-it:free',
+            choices: [
+              {
+                message: {
+                  content: 'Halo Ibu Uus! Kabar baik Bu, hari ini mau menyiapkan materi Bahasa Inggris kelas berapa?',
+                },
+              },
+            ],
+            usage: { prompt_tokens: 18, completion_tokens: 20 },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('Unexpected URL', { status: 404 });
+    });
+
+    vi.stubGlobal('fetch', mockedFetch);
+    try {
+      const chatRes = await app.request('/api/v1/ai/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: ownerCookie },
+        body: JSON.stringify({ message: 'halo' }),
+      });
+      expect(chatRes.status).toBe(200);
+      const chatJson = (await chatRes.json()) as {
+        toolName: string;
+        providerUsed: string;
+        providerModel?: string;
+        reply: string;
+      };
+      expect(chatJson.toolName).toBe('general_chat');
+      expect(chatJson.providerUsed).toBe('openrouter');
+      expect(chatJson.providerModel).toBe('google/gemma-3-27b-it:free');
+      expect(chatJson.reply).toContain('Halo Ibu Uus!');
+      expect(capturedOpenRouterPrompts.length).toBe(1);
+      expect(capturedOpenRouterPrompts[0]).not.toContain('ditemukan 0 materi aktif');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

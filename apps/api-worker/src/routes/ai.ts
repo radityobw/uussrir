@@ -47,6 +47,7 @@ import {
   listWorkspaceProviders,
   PROVIDER_TTL_SEC,
   resolveActiveByokProvider,
+  resolveActiveByokProviders,
   type StoredProviderEntry,
 } from '../ai/byok-provider.js';
 import type { WorkspaceStore } from '../store/types.js';
@@ -325,45 +326,77 @@ export function registerAiRoutes(
       effort: parsed.data.effort,
       contextSummary,
       userMessage: parsed.data.message,
+      skipBoilerplate: tier0.toolName === 'general_chat',
     });
     let providerUsed = 'standar_sekolah';
+    let providerModel: string | undefined;
+    let providerFallbackNotice: string | undefined;
 
-    const activeByok = !parsed.data.requestedTool
-      ? await resolveActiveByokProvider(deps.store, deps.adapters, auth.user.workspaceId, deps.env.ENCRYPTION_MASTER_KEY)
-      : null;
-    if (activeByok) {
-      try {
-        const styleDirective =
-          parsed.data.style === 'bilingual'
-            ? 'Berikan jawaban dalam bahasa Indonesia yang jelas lalu tambahkan ringkasan singkat dalam bahasa Inggris untuk konteks mengajar.'
-            : parsed.data.style === 'detail'
-              ? 'Berikan jawaban terstruktur dan rinci untuk guru SMP.'
-              : 'Berikan jawaban singkat, langsung ke inti, dan ramah guru senior.';
-        const effortDirective = `Kedalaman analisis: ${parsed.data.effort ?? 'Seimbang'}.`;
-        const systemPrompt =
-          'Anda adalah Asisten Mengajar resmi milik Ibu Uus Sri Rahayuningsih, S.Pd. (Guru Bahasa Inggris SMP Negeri 4 Kota Serang). ' +
-          `${styleDirective} ${effortDirective} ` +
-          'Jawab hanya berdasarkan fakta ruang kerja berikut. Jangan mengarang data dan jangan memakai karakter em-dash/en-dash Unicode.';
-        const groundedUserPrompt = [
-          `Permintaan guru: ${parsed.data.message || 'Lihat lampiran'}`,
-          `Fakta ruang kerja: ${tier0.reply}`,
-          contextSummary ? `Konteks menu dipilih: ${contextSummary}` : '',
-          sanitizedHints ? `Teks lampiran tersamar: ${sanitizedHints}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
+    const activeProviders = !parsed.data.requestedTool
+      ? await resolveActiveByokProviders(
+          deps.store,
+          deps.adapters,
+          auth.user.workspaceId,
+          deps.env.ENCRYPTION_MASTER_KEY
+        )
+      : [];
 
-        const byokResult = await callByokCopilotText({
-          provider: activeByok.provider,
-          apiKey: activeByok.apiKey,
-          systemPrompt,
-          userMessage: groundedUserPrompt,
-          history: parsed.data.history ?? [],
-        });
-        finalReply = byokResult.text;
-        providerUsed = activeByok.provider;
-      } catch (err) {
-        void err;
+    if (activeProviders.length > 0) {
+      const isGeneralChat = tier0.toolName === 'general_chat';
+      const styleDirective =
+        parsed.data.style === 'bilingual'
+          ? 'Jawab dengan bahasa Indonesia yang hangat dan mudah dibaca, lalu tambahkan catatan singkat dalam bahasa Inggris bila membantu.'
+          : parsed.data.style === 'detail'
+            ? 'Berikan penjelasan yang runtut, hangat, dan praktis untuk guru Bahasa Inggris SMP.'
+            : 'Berikan jawaban yang hangat, luwes seperti rekan mengajar, langsung ke inti, dan tetap sopan kepada Ibu Uus.';
+      const effortDirective = `Kedalaman jawaban: ${parsed.data.effort ?? 'Seimbang'}.`;
+      const groundingDirective = isGeneralChat
+        ? 'Anda boleh mengobrol santai, menyapa dengan ramah, berdiskusi bahasa Inggris atau ide mengajar, serta menyarankan langkah berikutnya secara alami. Jika ada data ruang kerja di bawah, jadikan rujukan akurat tanpa mengarang data siswa atau dokumen yang tidak ada.'
+        : 'Sampaikan informasi ruang kerja secara luwes dan ramah, berpegang akurat pada fakta ruang kerja yang diberikan tanpa mengarang data siswa, jadwal, atau dokumen.';
+      const systemPrompt =
+        'Anda adalah Asisten Mengajar pribadi milik Ibu Uus Sri Rahayuningsih, S.Pd. (Guru Bahasa Inggris SMP Negeri 4 Kota Serang). ' +
+        `${styleDirective} ${effortDirective} ${groundingDirective} ` +
+        'Jangan pernah memakai karakter em-dash atau en-dash Unicode (gunakan tanda hubung ASCII - bila perlu).';
+
+      const groundedUserPrompt = isGeneralChat
+        ? [
+            parsed.data.message || 'Lihat lampiran',
+            contextSummary ? `Konteks ruang kerja yang sedang ditautkan: ${contextSummary}` : '',
+            sanitizedHints ? `Teks lampiran tersamar: ${sanitizedHints}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n')
+        : [
+            `Permintaan Ibu Uus: ${parsed.data.message || 'Lihat lampiran'}`,
+            `Fakta ruang kerja yang ditemukan: ${tier0.reply}`,
+            contextSummary ? `Konteks tambahan yang dipilih: ${contextSummary}` : '',
+            sanitizedHints ? `Teks lampiran tersamar: ${sanitizedHints}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+      for (const candidateProvider of activeProviders) {
+        try {
+          const byokResult = await callByokCopilotText({
+            provider: candidateProvider.provider,
+            apiKey: candidateProvider.apiKey,
+            systemPrompt,
+            userMessage: groundedUserPrompt,
+            history: parsed.data.history ?? [],
+            timeoutMs: 8500,
+          });
+          finalReply = byokResult.text;
+          providerUsed = candidateProvider.provider;
+          providerModel = byokResult.model;
+          break;
+        } catch (err) {
+          void err;
+        }
+      }
+
+      if (providerUsed === 'standar_sekolah') {
+        providerFallbackNotice =
+          'Layanan AI pribadi sedang belum merespons, sementara menggunakan mode standar sekolah. Cek Uji Koneksi di Pengaturan Akun.';
       }
     }
 
@@ -373,6 +406,8 @@ export function registerAiRoutes(
       toolName: tier0.toolName,
       reply: finalReply,
       providerUsed,
+      ...(providerModel ? { providerModel } : {}),
+      ...(providerFallbackNotice ? { providerFallbackNotice } : {}),
       contextSourcesApplied: parsed.data.contextSources ?? [],
       actionRoute: tier0.actionRoute,
       materialsCount: tier0.materialsCount,

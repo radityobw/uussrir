@@ -169,6 +169,35 @@ function toUploadCategory(
 
 function getFriendlyActionTitle(toolName: string): string {
   switch (toolName) {
+    case 'general_chat':
+      return 'Percakapan Asisten';
+    case 'workspace_overview':
+      return 'Ringkasan Ruang Kerja';
+    case 'list_materials':
+      return 'Pencarian Bahan Ajar';
+    case 'list_classes':
+      return 'Daftar Kelas Aktif';
+    case 'list_students':
+      return 'Daftar Data Siswa';
+    case 'list_rpms':
+    case 'list_rpm_templates':
+    case 'list_rpm_versions':
+      return 'Rencana Ajar (RPM)';
+    case 'list_word_documents':
+      return 'Dokumen Word';
+    case 'list_assessments':
+    case 'list_live_sessions':
+      return 'Kuis & Ujian Live';
+    case 'list_forms':
+    case 'list_form_submissions':
+      return 'Formulir Siswa';
+    case 'list_grades':
+    case 'list_grading_jobs':
+      return 'Daftar Nilai';
+    case 'list_academic_calendars':
+      return 'Kalender Akademik';
+    case 'list_trash':
+      return 'Tempat Sampah';
     case 'update_material_visibility':
       return 'Bagikan atau tutup akses bahan ajar';
     case 'publish_grades':
@@ -1202,29 +1231,42 @@ export function AiCopilotDock({
       const citeRoute = (res.actionRoute as RoutePath | undefined) ?? undefined;
       const elapsedSec = Math.max(0.2, Number(((Date.now() - traceStart) / 1000).toFixed(1)));
       const chipStatus = res.tier === 3 ? 'error' : res.workflow ? 'pending' : 'success';
-      const chipLabel = res.workflow
-        ? getFriendlyActionTitle(res.workflow.toolName)
-        : requestedTool
-          ? getFriendlyActionTitle(requestedTool)
-          : getFriendlyTierBadge(res.tier);
-      const finalSteps = res.providerUsed
-        ? [
-            ...traceSteps,
-            res.providerUsed === 'standar_sekolah'
-              ? 'Diproses dengan mode standar sekolah'
-              : `Diproses dengan layanan AI ${res.providerUsed.toUpperCase()}`,
-          ]
-        : traceSteps;
+      const activeToolKey = res.workflow?.toolName ?? requestedTool ?? res.toolName ?? '';
+      const chipLabel = activeToolKey
+        ? getFriendlyActionTitle(activeToolKey)
+        : getFriendlyTierBadge(res.tier);
+      const tierBadgeLabel = getFriendlyTierBadge(res.tier);
+      const isCasualGeneralChat =
+        res.toolName === 'general_chat' &&
+        !res.workflow &&
+        !res.mutationSnapshot &&
+        uploadedMeta.length === 0;
+      const hasContextAttached = (res.contextSourcesApplied?.length ?? 0) > 0 || uploadedMeta.length > 0;
+      const providerStepText = res.providerFallbackNotice
+        ? res.providerFallbackNotice
+        : res.providerUsed === 'standar_sekolah'
+          ? 'Diproses dengan mode standar sekolah'
+          : res.providerModel
+            ? `Dijawab oleh AI ${res.providerUsed?.toUpperCase()} (${res.providerModel})`
+            : `Diproses dengan layanan AI ${res.providerUsed?.toUpperCase()}`;
+      const finalSteps = res.providerUsed ? [...traceSteps, providerStepText] : traceSteps;
+      const showThoughtTrace =
+        !isCasualGeneralChat ||
+        Boolean(res.providerFallbackNotice) ||
+        hasContextAttached ||
+        (Boolean(res.providerUsed) && res.providerUsed !== 'standar_sekolah');
 
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          tierBadge: getFriendlyTierBadge(res.tier),
+          tierBadge: !isCasualGeneralChat && tierBadgeLabel !== chipLabel ? tierBadgeLabel : undefined,
           text: res.reply,
-          thoughtTrace: { durationSec: elapsedSec, steps: finalSteps },
-          callChip: { label: chipLabel, status: chipStatus, durationSec: elapsedSec },
+          thoughtTrace: showThoughtTrace ? { durationSec: elapsedSec, steps: finalSteps } : undefined,
+          callChip: !isCasualGeneralChat
+            ? { label: chipLabel, status: chipStatus, durationSec: elapsedSec }
+            : undefined,
           citations: citeRoute ? [{ label: getRouteLinkLabel(citeRoute), route: citeRoute }] : undefined,
         },
       ]);
@@ -1808,7 +1850,7 @@ export function AiCopilotDock({
                 </div>
               )}
 
-              {msg.text && <div>{msg.text}</div>}
+              {msg.text && <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>}
 
               {msg.citations && msg.citations.length > 0 && (
                 <div className="mt-2.5 flex flex-wrap gap-1.5">

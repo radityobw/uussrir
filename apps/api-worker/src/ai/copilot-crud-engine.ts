@@ -120,6 +120,7 @@ export const TIER_1_REVERSIBLE_TOOLS = new Set<string>([
 ]);
 
 export const TIER_0_READ_TOOLS = new Set<string>([
+  'general_chat',
   'workspace_overview',
   'get_system_runtime_status',
   'get_maintenance_backup_status',
@@ -150,6 +151,7 @@ export const TIER_0_READ_TOOLS = new Set<string>([
 ]);
 
 export const COPILOT_TOOL_CATALOG: CopilotToolMeta[] = [
+  { name: 'general_chat', tier: 0, module: 'dashboard', label: 'Percakapan & Konsultasi Mengajar', description: 'Menjawab sapaan, diskusi Bahasa Inggris, dan pertanyaan umum guru secara alami.' },
   { name: 'workspace_overview', tier: 0, module: 'dashboard', label: 'Ringkasan Ruang Kerja', description: 'Melihat ringkasan jumlah data aktif lintas semua menu.' },
   { name: 'list_materials', tier: 0, module: 'materials', label: 'Cari Bahan Ajar', description: 'Mencari dan meringkas file atau catatan materi pelajaran.' },
   { name: 'create_material', tier: 1, module: 'materials', label: 'Buat Bahan Ajar', description: 'Menambah materi pelajaran baru (privat) ke Bahan Ajar.' },
@@ -382,7 +384,7 @@ export interface TierExecutionOutcome {
 export interface Tier0Outcome {
   toolName: string;
   reply: string;
-  actionRoute: string;
+  actionRoute?: string;
   materialsCount: number;
   data?: Record<string, unknown>;
 }
@@ -1448,7 +1450,16 @@ export function resolveCopilotIntent(params: {
     if (lower.includes('folder')) return { tool: 'list_folders', args: {} };
   }
 
-  return { tool: 'list_materials', args: { search: trimmed } };
+  if (
+    hasAttachments ||
+    /\b(?:materi|bahan\s+ajar|modul|file|berkas|dokumen|pdf|ppt|slide|cari|carikan|temukan|ringkas|ringkasan|daftar|lihat|tampilkan|perpustakaan|reading|worksheet)\b/i.test(
+      lower
+    )
+  ) {
+    return { tool: 'list_materials', args: { search: trimmed } };
+  }
+
+  return { tool: 'general_chat', args: {} };
 }
 
 export async function executeTier0Tool(params: {
@@ -1965,6 +1976,46 @@ export async function executeTier0Tool(params: {
           data: { ok: false, recipient, error: reason },
         };
       }
+    }
+    case 'general_chat': {
+      const cleaned = sanitizeCopilotMarkdown(message).trim();
+      const lowerMsg = cleaned.toLowerCase();
+      let naturalReply: string;
+
+      if (
+        cleaned.length <= 40 &&
+        /\b(?:halo|hallo|hai|hi|hello|assalamualaikum|selamat\s+(?:pagi|siang|sore|malam)|pagi|siang|sore|malam|permisi|apa\s+kabar)\b/i.test(
+          lowerMsg
+        )
+      ) {
+        naturalReply =
+          'Halo Ibu Uus! Kabar baik semoga ya Bu. Ada yang ingin disiapkan hari ini, misalnya materi Bahasa Inggris, draf RPM, soal kuis, atau sekadar mengecek kelas dan jadwal? Silakan tulis saja seperti biasa.';
+      } else if (
+        /^(?:terima\s+kasih|makasih|makasi|thanks|thank\s+you|oke|ok|baik|sip|siap|mantap|noted)[!.\s]*$/i.test(
+          lowerMsg
+        )
+      ) {
+        naturalReply =
+          'Sama-sama, Ibu Uus! Kalau ada bahan ajar, soal kuis, atau jadwal kelas yang ingin disiapkan lagi, tinggal tulis di sini ya.';
+      } else if (
+        /(?:bisa\s+bantu\s+apa|apa\s+saja|fitur\s+apa|cara\s+pakai|kamu\s+siapa|siapa\s+kamu)/i.test(
+          lowerMsg
+        )
+      ) {
+        naturalReply =
+          'Saya Asisten Mengajar pribadi Ibu Uus. Saya bisa membantu mencari atau membuat bahan ajar, menyusun draf RPM dan Dokumen Word, menyiapkan kuis live, mengecek kelas, siswa, formulir, nilai, jadwal kalender, serta berdiskusi materi Bahasa Inggris SMP. Ibu mau mulai dari mana?';
+      } else {
+        naturalReply =
+          `Siap, Ibu Uus. Untuk membahas "${cleaned.slice(0, 80)}" secara bebas atau berdiskusi materi Bahasa Inggris, pastikan salah satu kunci layanan AI pribadi Ibu di Pengaturan Akun sudah berstatus aktif (Uji Koneksi berhasil).\n\n` +
+          'Sementara ini dalam mode standar sekolah, saya tetap bisa langsung membantu pekerjaan di ruang kerja Ibu, misalnya mencari bahan ajar, mengecek daftar siswa dan nilai, menyusun draf RPM, atau membuka ruang kuis kelas.';
+      }
+
+      return {
+        toolName: 'general_chat',
+        materialsCount: 0,
+        actionRoute: undefined,
+        reply: sanitizeCopilotMarkdown(naturalReply),
+      };
     }
     case 'list_materials':
     default: {
@@ -4773,6 +4824,7 @@ export function formatStyleAndEffortReply(params: {
   effort?: 'Singkat' | 'Seimbang' | 'Mendalam';
   contextSummary?: string;
   userMessage?: string;
+  skipBoilerplate?: boolean;
 }): string {
   const parts: string[] = [];
   let primary = params.baseReply.trim().replace(/[\u2013\u2014]/g, '-');
@@ -4786,14 +4838,14 @@ export function formatStyleAndEffortReply(params: {
     parts.push(`Konteks terlampir: ${params.contextSummary}.`);
   }
 
-  if (params.style === 'detail' || params.effort === 'Mendalam') {
+  if (!params.skipBoilerplate && (params.style === 'detail' || params.effort === 'Mendalam')) {
     const topicHint = params.userMessage ? ` untuk "${params.userMessage.slice(0, 60)}"` : '';
     parts.push(
       `Langkah lanjutan yang disarankan${topicHint}: periksa kesesuaian tujuan pembelajaran Fase D, pastikan kelas sasaran tepat, dan simpan atau ekspor bila sudah siap.`
     );
   }
 
-  if (params.style === 'bilingual') {
+  if (params.style === 'bilingual' && !params.skipBoilerplate) {
     parts.push(
       'English Note: This response combines your active workspace records (materials, RPM, and schedule) for Grade 7-9 English teaching preparation.'
     );

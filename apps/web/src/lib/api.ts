@@ -1856,6 +1856,8 @@ export async function chatAiCopilotApi(
   toolName?: string;
   reply: string;
   providerUsed?: string;
+  providerModel?: string;
+  providerFallbackNotice?: string;
   contextSourcesApplied?: string[];
   actionRoute?: string;
   mutatedModule?: string;

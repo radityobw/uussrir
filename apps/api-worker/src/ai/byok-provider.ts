@@ -53,24 +53,36 @@ export async function listWorkspaceProviders(
   return (await adapters.cache.get<StoredProviderEntry[]>(`ai:providers:${workspaceId}`)) ?? [];
 }
 
+export async function resolveActiveByokProviders(
+  store: WorkspaceStore,
+  adapters: AdapterRegistry,
+  workspaceId: string,
+  masterKey: string
+): Promise<Array<{ id: string; provider: ByokProviderName; apiKey: string }>> {
+  const list = await listWorkspaceProviders(store, adapters, workspaceId);
+  const resolved: Array<{ id: string; provider: ByokProviderName; apiKey: string }> = [];
+  for (const item of list) {
+    try {
+      const apiKey = decryptSecret(
+        { ciphertext: item.apiKeyCiphertext, iv: item.apiKeyIv },
+        masterKey
+      );
+      if (apiKey) {
+        resolved.push({ id: item.id, provider: item.provider, apiKey });
+      }
+    } catch (err) {
+      void err;
+    }
+  }
+  return resolved;
+}
+
 export async function resolveActiveByokProvider(
   store: WorkspaceStore,
   adapters: AdapterRegistry,
   workspaceId: string,
   masterKey: string
 ): Promise<{ id: string; provider: ByokProviderName; apiKey: string } | null> {
-  const list = await listWorkspaceProviders(store, adapters, workspaceId);
-  const latest = list[0];
-  if (!latest) return null;
-  try {
-    const apiKey = decryptSecret(
-      { ciphertext: latest.apiKeyCiphertext, iv: latest.apiKeyIv },
-      masterKey
-    );
-    if (!apiKey) return null;
-    return { id: latest.id, provider: latest.provider, apiKey };
-  } catch (err) {
-    void err;
-    return null;
-  }
+  const providers = await resolveActiveByokProviders(store, adapters, workspaceId, masterKey);
+  return providers[0] ?? null;
 }
