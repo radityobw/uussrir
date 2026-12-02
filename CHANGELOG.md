@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada proyek **Uus Teaching Workspace (`uussrir.my.id`)** didokumentasikan pada berkas ini.
 
+## [2.0.1] - 2026-12-02
+
+### Diperbaiki & Ditingkatkan (Keandalan Asisten Mengajar BYOK, Respon Cepat, & Tata Letak Mobile 3D)
+- **Respon Instan & Percakapan Natural Asisten Mengajar (`apps/api-worker`, `apps/web`):** Menambahkan jalur cepat instan untuk sapaan ringan dan ucapan terima kasih tanpa panggilan API luar, rute percakapan umum (`general_chat`) agar pertanyaan mengajar tidak lagi diarahkan sebagai pencarian materi kosong, failover otomatis lintas penyedia BYOK yang tersimpan, serta tampilan gelembung chat yang lebih ringkas.
+- **Ketahanan Gateway AI BYOK & Pemilihan Model Cepat (`packages/adapters`):** Menambahkan deteksi otomatis model aktif Gemini (`/v1beta/models`) dengan prioritas `gemini-2.5-flash-lite` berlatensi rendah, failover otomatis pada status `404`/`429`/`500`/`502`/`503`/`504`, timeout, maupun jawaban kosong model penalaran (`maxOutputTokens` minimum `512`), bawaan OpenRouter ke router gratis `openrouter/free` dengan pengurutan latensi (`provider.sort = "latency"`), penanganan error terbungkus HTTP `200`, serta cache persisten 24 jam untuk penyedia dan model sehat terakhir.
+- **Tata Letak Mobile Portofolio 3D (`apps/portfolio`):** Memperbaiki kanvas logo 3D pada layar ponsel agar tidak lagi menimpa teks hero, memperbaiki ruang header navigasi, dan menonaktifkan snap gulir paksa pada layar sentuh mobile.
+- **Tampilan Repositori GitHub (`README.md`):** Menghapus cache jangka panjang pada badge rilis agar selalu menampilkan versi terbaru dan memperbesar logo header utama.
+
 ## [2.0.0] - 2026-12-02
 
 ### Ditambahkan & Ditingkatkan (Domain Berkas Terisolasi, Cadangan Terenkripsi AEAD, Brevo/Cache Ops, & Tata Kelola Repositori)
