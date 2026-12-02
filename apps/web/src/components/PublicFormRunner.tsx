@@ -44,6 +44,13 @@ export function PublicFormRunner({ token }: { token: string }) {
   const [guardianRelation, setGuardianRelation] = useState('Orang Tua');
   const [consentAgreed, setConsentAgreed] = useState(false);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+  const [quizResult, setQuizResult] = useState<{
+    earnedPoints: number;
+    maxPoints: number;
+    score100: number;
+    correctCount: number;
+    gradedCount: number;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -198,6 +205,7 @@ export function PublicFormRunner({ token }: { token: string }) {
         payload as Parameters<typeof submitPublicFormApi>[1]
       );
       setSubmittedId(res.submissionId);
+      setQuizResult(res.quizResult ?? null);
     } catch (err) {
       setCaptchaResetSignal((n) => n + 1);
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirim formulir.');
@@ -228,7 +236,12 @@ export function PublicFormRunner({ token }: { token: string }) {
             <CheckCircle2 className="mx-auto h-8 w-8" />
             <div className="mt-2 font-display text-lg font-bold">Kiriman Diterima</div>
             {confirmationMessage && <p className="mt-1.5 text-sm font-medium">{confirmationMessage}</p>}
-            <p className="mt-1 text-xs">Nomor referensi: {submittedId}</p>
+            {quizResult && (
+              <div className="mx-auto mt-3 inline-flex items-center rounded-xl border border-[#5F8F72]/40 bg-white px-4 py-2 text-xs font-bold text-[#0D3B66]">
+                Nilai Anda: {quizResult.score100} / 100 ({quizResult.correctCount} dari {quizResult.gradedCount} benar, {quizResult.earnedPoints}/{quizResult.maxPoints} poin)
+              </div>
+            )}
+            <p className="mt-2 text-xs">Nomor referensi: {submittedId}</p>
           </div>
         ) : loading ? (
           <div className="mt-6 rounded-2xl border border-[#E2D9C8] bg-[#FAF8F5] p-6 text-center text-xs font-medium text-[#4B586B]">

@@ -383,7 +383,7 @@ export function registerAiRoutes(
             : 'Berikan jawaban yang hangat, luwes seperti rekan mengajar, langsung ke inti, dan tetap sopan kepada Ibu Uus.';
       const effortDirective = `Kedalaman jawaban: ${parsed.data.effort ?? 'Seimbang'}.`;
       const groundingDirective = isGeneralChat
-        ? 'Anda boleh mengobrol santai, menyapa dengan ramah, berdiskusi bahasa Inggris atau ide mengajar, serta menyarankan langkah berikutnya secara alami. Jika ada data ruang kerja di bawah, jadikan rujukan akurat tanpa mengarang data siswa atau dokumen yang tidak ada.'
+        ? 'Anda terintegrasi langsung di dalam aplikasi Uus Teaching Workspace (Portal Guru) dan memiliki fitur langsung untuk membuat maupun memperbarui Bahan Ajar, Formulir Siswa (termasuk Lembar Jawaban berbobot dan kunci jawaban), Kuis & Ujian Live, RPM & LKM, Dokumen Word, Siswa & Kelas, Daftar Nilai, dan Kalender Akademik. Jangan pernah mengatakan Anda tidak bisa mengakses sistem atau tidak bisa membuat formulir. Bila Ibu Uus ingin menjalankan tindakan pada ruang kerja, sarankan perintah singkat langsung seperti "Buatkan formulir Asesmen Sumatif Kelas 8 EFGH 40 soal" sambil tetap membantu menjawab pertanyaannya. Jika ada data ruang kerja di bawah, jadikan rujukan akurat tanpa mengarang data siswa atau dokumen yang tidak ada.'
         : 'Sampaikan informasi ruang kerja secara luwes dan ramah, berpegang akurat pada fakta ruang kerja yang diberikan tanpa mengarang data siswa, jadwal, atau dokumen.';
       const systemPrompt =
         'Anda adalah Asisten Mengajar pribadi milik Ibu Uus Sri Rahayuningsih, S.Pd. (Guru Bahasa Inggris SMP Negeri 4 Kota Serang). ' +

@@ -433,7 +433,7 @@ export interface AnnouncementItem {
   createdAt: string;
 }
 
-export type FormPurpose = 'general' | 'survey' | 'feedback' | 'attendance' | 'event' | 'registration';
+export type FormPurpose = 'general' | 'survey' | 'feedback' | 'attendance' | 'event' | 'registration' | 'quiz';
 
 export interface FormFieldItem {
   id: string;
@@ -442,7 +442,19 @@ export interface FormFieldItem {
   type: string;
   required: boolean;
   options?: string[];
+  points?: number;
+  answerKey?: string | string[];
   visibleWhen?: { sourceFieldId: string; operator: string; value?: string | number | boolean } | null;
+}
+
+export interface FormGradingSummary {
+  isGraded: boolean;
+  earnedPoints: number;
+  maxPoints: number;
+  score100: number;
+  correctCount: number;
+  gradedCount: number;
+  missingKeyCount: number;
 }
 
 export interface FormItem {
@@ -459,6 +471,9 @@ export interface FormItem {
     fields: FormFieldItem[];
     requireParentalConsent: boolean;
     targetClassId?: string | null;
+    isQuiz?: boolean;
+    totalPointsTarget?: number;
+    showScoreAfterSubmit?: boolean;
   };
 }
 
@@ -469,6 +484,7 @@ export interface FormSubmissionItem {
   consentMeta: Record<string, unknown> | null;
   provisionedStudentId: string | null;
   approvalStatus: 'pending' | 'approved' | 'rejected';
+  grading?: FormGradingSummary;
   createdAt: string;
 }
 
@@ -777,6 +793,9 @@ export async function createFormApi(payload: {
     fields: FormFieldItem[];
     requireParentalConsent: boolean;
     targetClassId?: string | null;
+    isQuiz?: boolean;
+    totalPointsTarget?: number;
+    showScoreAfterSubmit?: boolean;
   };
 }): Promise<FormItem> {
   return (await apiFetch<{ form: FormItem }>('/api/v1/forms', {
@@ -799,6 +818,9 @@ export async function updateFormApi(
       fields: FormFieldItem[];
       requireParentalConsent: boolean;
       targetClassId?: string | null;
+      isQuiz?: boolean;
+      totalPointsTarget?: number;
+      showScoreAfterSubmit?: boolean;
     };
   }>
 ): Promise<FormItem> {
@@ -852,6 +874,9 @@ export async function getPublicFormApi(
     confirmationMessage?: string;
     fields: FormFieldItem[];
     requireParentalConsent: boolean;
+    isQuiz?: boolean;
+    totalPointsTarget?: number;
+    showScoreAfterSubmit?: boolean;
   };
 }> {
   const qs = code ? `?code=${encodeURIComponent(code)}` : '';
@@ -864,6 +889,9 @@ export async function getPublicFormApi(
         confirmationMessage?: string;
         fields: FormFieldItem[];
         requireParentalConsent: boolean;
+        isQuiz?: boolean;
+        totalPointsTarget?: number;
+        showScoreAfterSubmit?: boolean;
       };
     };
   }>(`/api/v1/public/forms/${token}${qs}`);
@@ -877,7 +905,16 @@ export async function submitPublicFormApi(
     answers: Record<string, unknown>;
     consent?: { guardianName: string; guardianRelation: string; agreed: boolean };
   }
-): Promise<{ submissionId: string }> {
+): Promise<{
+  submissionId: string;
+  quizResult?: {
+    earnedPoints: number;
+    maxPoints: number;
+    score100: number;
+    correctCount: number;
+    gradedCount: number;
+  };
+}> {
   return apiFetch(`/api/v1/public/forms/${token}/submit`, {
     method: 'POST',
     body: JSON.stringify({ captchaToken: 'web-client', ...payload }),

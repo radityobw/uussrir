@@ -31,6 +31,7 @@ import {
   listFoldersApi,
   listFormSubmissionsApi,
   listFormsApi,
+  listStudentsApi,
   rejectFormSubmissionApi,
   softDeleteFolderApi,
   softDeleteFormApi,
@@ -44,6 +45,7 @@ import {
   type FormPurpose,
   type FormSubmissionItem,
 } from '../lib/api';
+import { distributeQuestionPoints, parseAnswerKeyText } from '../lib/form-quiz-helpers';
 import {
   EXPLORER_DRAG_MIME,
   ExplorerBreadcrumbBar,
@@ -163,8 +165,36 @@ interface StarterPreset {
   description: string;
   confirmationMessage: string;
   requireParentalConsent: boolean;
+  isQuiz?: boolean;
+  showScoreAfterSubmit?: boolean;
   fields: FormFieldItem[];
 }
+
+const QUIZ_STARTER_FIELDS: FormFieldItem[] = [
+  { id: 'sec_identitas', label: 'Identitas Peserta', description: 'Pilih nama lengkap dan kode kelas Anda.', type: 'section', required: false },
+  {
+    id: 'f_nama_siswa',
+    label: 'Pilih Nama Lengkap (Kode Kelas & Absen)',
+    type: 'dropdown',
+    required: true,
+    options: ['8E01 NAMA PANJANG', '8E02 NAMA PANJANG'],
+  },
+  {
+    id: 'sec_jawaban',
+    label: 'Lembar Jawaban Pilihan Ganda',
+    description: 'Pilih jawaban A, B, C, atau D untuk setiap nomor (tanpa teks soal). Total bobot: 100 poin.',
+    type: 'section',
+    required: false,
+  },
+  ...Array.from({ length: 10 }, (_, idx) => ({
+    id: `q_${idx + 1}`,
+    label: `Nomor ${idx + 1}`,
+    type: 'radio',
+    required: true,
+    options: ['A', 'B', 'C', 'D'],
+    points: 10,
+  })),
+];
 
 const FORM_STARTER_PRESETS: StarterPreset[] = [
   {
@@ -279,6 +309,18 @@ const FORM_STARTER_PRESETS: StarterPreset[] = [
       },
     ],
   },
+  {
+    key: 'quiz',
+    label: 'Lembar Jawaban / Kuis',
+    purpose: 'quiz',
+    title: 'Lembar Jawaban Asesmen Bahasa Inggris',
+    description: 'Lembar jawaban pilihan ganda dengan pilihan nama siswa di awal, kunci jawaban, dan bobot nilai total 100 poin.',
+    confirmationMessage: 'Terima kasih, lembar jawaban Anda sudah tercatat.',
+    requireParentalConsent: false,
+    isQuiz: true,
+    showScoreAfterSubmit: false,
+    fields: QUIZ_STARTER_FIELDS,
+  },
 ];
 
 function getFormPurposeLabel(purpose: string): string {
@@ -295,6 +337,8 @@ function getFormPurposeLabel(purpose: string): string {
       return 'Kegiatan / Tugas';
     case 'registration':
       return 'Pendaftaran Siswa';
+    case 'quiz':
+      return 'Lembar Jawaban / Kuis';
     default:
       return purpose;
   }
@@ -365,6 +409,13 @@ export function FormsBuilderView({
   const [newMaxSubmissions, setNewMaxSubmissions] = useState('');
   const [targetClassId, setTargetClassId] = useState('');
   const [requireConsent, setRequireConsent] = useState(false);
+  const [isQuiz, setIsQuiz] = useState(false);
+  const [showScoreAfterSubmit, setShowScoreAfterSubmit] = useState(false);
+  const [bulkKeyInput, setBulkKeyInput] = useState('');
+  const [bulkOptionsFieldId, setBulkOptionsFieldId] = useState<string | null>(null);
+  const [bulkOptionsDraft, setBulkOptionsDraft] = useState('');
+  const [expandedOptionFieldIds, setExpandedOptionFieldIds] = useState<Record<string, boolean>>({});
+  const [loadingStudentsFieldId, setLoadingStudentsFieldId] = useState<string | null>(null);
   const [fields, setFields] = useState<FormFieldItem[]>(FORM_STARTER_PRESETS[0].fields);
 
   const loadForms = async () => {
@@ -415,6 +466,10 @@ export function FormsBuilderView({
     setNewPurpose(preset.purpose);
     setNewStatus('published');
     setRequireConsent(preset.requireParentalConsent);
+    setIsQuiz(Boolean(preset.isQuiz));
+    setShowScoreAfterSubmit(Boolean(preset.showScoreAfterSubmit));
+    setBulkKeyInput('');
+    setBulkOptionsFieldId(null);
     setTargetClassId('');
     const clonedFields = preset.fields.map((f) => ({
       ...f,
@@ -444,6 +499,14 @@ export function FormsBuilderView({
     setNewMaxSubmissions(form.maxSubmissions ? String(form.maxSubmissions) : '');
     setTargetClassId(form.schemaJson.targetClassId ?? '');
     setRequireConsent(Boolean(form.schemaJson.requireParentalConsent));
+    const hasQuizFields =
+      form.purpose === 'quiz' ||
+      Boolean(form.schemaJson.isQuiz) ||
+      form.schemaJson.fields.some((f) => typeof f.points === 'number' && f.points > 0);
+    setIsQuiz(hasQuizFields);
+    setShowScoreAfterSubmit(Boolean(form.schemaJson.showScoreAfterSubmit));
+    setBulkKeyInput('');
+    setBulkOptionsFieldId(null);
     const clonedFields = form.schemaJson.fields.map((f) => ({
       ...f,
       options: f.options ? [...f.options] : undefined,
@@ -532,12 +595,26 @@ export function FormsBuilderView({
       const cleanedOpts = needsOptions
         ? (fld.options ?? ['Pilihan 1']).map((s) => s.trim()).filter(Boolean)
         : undefined;
+      const validPoints =
+        isQuiz && fld.type !== 'section' && typeof fld.points === 'number' && Number.isFinite(fld.points) && fld.points > 0
+          ? Math.round(fld.points * 100) / 100
+          : undefined;
+      const validKey =
+        isQuiz && fld.type !== 'section'
+          ? Array.isArray(fld.answerKey)
+            ? fld.answerKey.map((x) => x.trim()).filter(Boolean)
+            : typeof fld.answerKey === 'string' && fld.answerKey.trim()
+              ? fld.answerKey.trim()
+              : undefined
+          : undefined;
       return {
         ...fld,
         label: fld.label.trim() || fld.id,
         description: fld.description?.trim() || undefined,
         required: fld.type === 'section' ? false : fld.required,
         options: needsOptions ? (cleanedOpts && cleanedOpts.length > 0 ? cleanedOpts : ['Pilihan 1']) : undefined,
+        points: validPoints,
+        answerKey: Array.isArray(validKey) ? (validKey.length > 0 ? validKey : undefined) : validKey,
         visibleWhen: fld.visibleWhen?.sourceFieldId ? fld.visibleWhen : null,
       };
     });
@@ -552,6 +629,9 @@ export function FormsBuilderView({
       requireParentalConsent: requireConsent,
       fields: preparedFields,
       targetClassId: chosenTargetClass,
+      isQuiz,
+      totalPointsTarget: isQuiz ? 100 : undefined,
+      showScoreAfterSubmit: isQuiz ? showScoreAfterSubmit : false,
     };
 
     if (offlineMode) {
@@ -846,6 +926,105 @@ export function FormsBuilderView({
     .slice()
     .sort((a, b) => (explorerSort === 'name' ? a.title.localeCompare(b.title) : 0));
 
+  const getScoredFieldIds = (fieldList: FormFieldItem[]): Set<string> => {
+    const withPoints = fieldList.filter(
+      (f) => f.type !== 'section' && typeof f.points === 'number' && f.points > 0
+    );
+    if (withPoints.length > 0) {
+      return new Set(withPoints.map((f) => f.id));
+    }
+    return new Set(
+      fieldList
+        .filter((f) => f.type !== 'section' && f.id !== 'f_nama_siswa' && !/^(?:pilih\s+)?nama/i.test(f.label))
+        .map((f) => f.id)
+    );
+  };
+
+  const scoredFieldIdSet = getScoredFieldIds(fields);
+  const totalDraftPoints = Math.round(
+    fields.reduce(
+      (sum, f) => sum + (f.type !== 'section' && typeof f.points === 'number' && f.points > 0 ? f.points : 0),
+      0
+    ) * 100
+  ) / 100;
+
+  const handleDistributeWeightsEvenly = () => {
+    const targetIds = Array.from(scoredFieldIdSet);
+    if (targetIds.length === 0) return;
+    const weights = distributeQuestionPoints(targetIds.length, 100);
+    const weightById = new Map<string, number>();
+    targetIds.forEach((id, idx) => weightById.set(id, weights[idx] ?? 0));
+    setFields((prev) =>
+      prev.map((f) => (weightById.has(f.id) ? { ...f, points: weightById.get(f.id) } : f))
+    );
+    setNotice(`Bobot nilai dibagikan merata untuk ${targetIds.length} nomor (total persis 100 poin).`);
+  };
+
+  const handleApplyBulkKeys = () => {
+    const parsed = parseAnswerKeyText(bulkKeyInput);
+    const entries = Object.entries(parsed);
+    if (entries.length === 0) {
+      setErrorMsg('Format kunci jawaban belum terbaca. Gunakan contoh: 1.A 2.C 3.B 4.D atau A, C, B, D.');
+      return;
+    }
+    setErrorMsg(null);
+    const targetFields = fields.filter((f) => scoredFieldIdSet.has(f.id));
+    const appliedById = new Map<string, string>();
+    targetFields.forEach((f, idx) => {
+      const byPos = parsed[idx + 1];
+      const numMatch = f.id.match(/^q_(\d+)$/) ?? f.label.match(/(\d+)/);
+      const byNum = numMatch ? parsed[Number(numMatch[1])] : undefined;
+      const val = byNum ?? byPos;
+      if (val) appliedById.set(f.id, val);
+    });
+    setFields((prev) =>
+      prev.map((f) => (appliedById.has(f.id) ? { ...f, answerKey: appliedById.get(f.id) } : f))
+    );
+    setNotice(`${appliedById.size} kunci jawaban berhasil diterapkan.`);
+  };
+
+  const handleLoadStudentsToField = async (fieldId: string) => {
+    setErrorMsg(null);
+    setLoadingStudentsFieldId(fieldId);
+    try {
+      if (offlineMode) {
+        const demoOpts = ['8E01 NAMA PANJANG', '8E02 NAMA PANJANG'];
+        setFields((prev) => prev.map((f) => (f.id === fieldId ? { ...f, options: demoOpts } : f)));
+        setNotice('Daftar contoh nama siswa dimuat (mode contoh).');
+        return;
+      }
+      const studentList = await listStudentsApi();
+      const byClass = new Map<string, string[]>();
+      for (const stu of studentList) {
+        const activeEnr = stu.enrollments.find((e) => e.status === 'active') ?? stu.enrollments[0];
+        const clsCode = (activeEnr?.className ?? 'UMUM').replace(/^kelas\s+/i, '').trim().toUpperCase();
+        const arr = byClass.get(clsCode) ?? [];
+        arr.push(stu.fullName.trim().toUpperCase());
+        byClass.set(clsCode, arr);
+      }
+      const nextOptions: string[] = [];
+      const sortedClasses = Array.from(byClass.keys()).sort((a, b) => a.localeCompare(b, 'id'));
+      for (const clsCode of sortedClasses) {
+        const names = (byClass.get(clsCode) ?? []).sort((a, b) => a.localeCompare(b, 'id'));
+        names.forEach((name, idx) => {
+          nextOptions.push(`${clsCode}${String(idx + 1).padStart(2, '0')} ${name}`);
+        });
+      }
+      if (nextOptions.length === 0) {
+        setErrorMsg('Belum ada data siswa aktif di menu Siswa & Kelas.');
+        return;
+      }
+      setFields((prev) =>
+        prev.map((f) => (f.id === fieldId ? { ...f, options: nextOptions.slice(0, 500) } : f))
+      );
+      setNotice(`Berhasil memuat ${Math.min(nextOptions.length, 500)} nama siswa dari Siswa & Kelas.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat daftar siswa.');
+    } finally {
+      setLoadingStudentsFieldId(null);
+    }
+  };
+
   const activePreviewFields = showCreateForm ? fields : (selectedForm?.schemaJson.fields ?? []);
   const activePreviewTitle = showCreateForm ? newTitle || 'Formulir Tanpa Judul' : (selectedForm?.title ?? 'Pratinjau Formulir');
   const activePreviewDesc = showCreateForm ? newDescription : (selectedForm?.schemaJson.description ?? '');
@@ -1016,6 +1195,9 @@ export function FormsBuilderView({
                       onChange={(e) => {
                         const p = e.target.value as FormPurpose;
                         setNewPurpose(p);
+                        if (p === 'quiz') {
+                          setIsQuiz(true);
+                        }
                         if (!editingFormId) {
                           setRequireConsent(p === 'registration');
                         }
@@ -1023,6 +1205,7 @@ export function FormsBuilderView({
                       className="w-full min-w-0 rounded-lg border border-[#C4B7A0] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-medium text-[#0D3B66]"
                     >
                       <option value="general">Formulir Umum</option>
+                      <option value="quiz">Lembar Jawaban / Kuis</option>
                       <option value="survey">Survei &amp; Refleksi</option>
                       <option value="feedback">Umpan Balik</option>
                       <option value="attendance">Daftar Hadir / Izin</option>
@@ -1097,6 +1280,74 @@ export function FormsBuilderView({
                     />
                     <span>Minta persetujuan orang tua / wali</span>
                   </label>
+                </div>
+
+                <div className="mt-3 space-y-2.5 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#0D3B66]">
+                      <input
+                        type="checkbox"
+                        checked={isQuiz}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setIsQuiz(checked);
+                          if (checked && newPurpose === 'general') {
+                            setNewPurpose('quiz');
+                          }
+                        }}
+                      />
+                      <span>Mode Penilaian Otomatis (Kunci Jawaban &amp; Bobot Nilai)</span>
+                    </label>
+                    {isQuiz && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`font-mono-code inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            Math.abs(totalDraftPoints - 100) < 0.05
+                              ? 'bg-[#EAF4EE] text-[#2B593F]'
+                              : 'bg-[#FEF6E2] text-[#7A5A12]'
+                          }`}
+                        >
+                          Total Bobot: {totalDraftPoints} / 100 poin
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleDistributeWeightsEvenly}
+                          className="cursor-pointer rounded-lg border border-[#0D3B66]/25 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#EBF3FA]"
+                        >
+                          Bagi Bobot Rata (Total 100)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isQuiz && (
+                    <div className="space-y-2 border-t border-[#E2D9C8] pt-2.5">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs text-[#4B586B]">
+                        <input
+                          type="checkbox"
+                          checked={showScoreAfterSubmit}
+                          onChange={(e) => setShowScoreAfterSubmit(e.target.checked)}
+                        />
+                        <span>Tampilkan nilai otomatis setelah siswa mengirim jawaban</span>
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={bulkKeyInput}
+                          onChange={(e) => setBulkKeyInput(e.target.value)}
+                          placeholder="Isi kunci jawaban massal, misal: 1.A 2.C 3.B 4.D atau A, C, B, D"
+                          className="min-w-0 flex-1 basis-[220px] rounded-lg border border-[#C4B7A0] bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyBulkKeys}
+                          className="shrink-0 cursor-pointer rounded-lg bg-[#0D3B66] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#092B4C]"
+                        >
+                          Terapkan Kunci
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1200,54 +1451,210 @@ export function FormsBuilderView({
 
                     {/* Google Forms-style per-option editor */}
                     {needsOptions && (
-                      <div className="mt-3 space-y-1.5">
-                        {(fld.options ?? ['Pilihan 1']).map((optVal, optIdx) => (
-                          <div key={optIdx} className="flex items-center gap-2 text-xs">
-                            <span className="font-mono-code w-5 shrink-0 text-center text-[#6E7A8A]">
-                              {fld.type === 'radio' ? '( )' : fld.type === 'checkbox' ? '[ ]' : `${optIdx + 1}.`}
+                      <div className="mt-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (bulkOptionsFieldId === fld.id) {
+                                setBulkOptionsFieldId(null);
+                              } else {
+                                setBulkOptionsFieldId(fld.id);
+                                setBulkOptionsDraft((fld.options ?? []).join('\n'));
+                              }
+                            }}
+                            className="cursor-pointer rounded-lg border border-[#C4B7A0] bg-[#FAF8F5] px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#F2EDE4]"
+                          >
+                            {bulkOptionsFieldId === fld.id ? 'Tutup Edit Massal' : 'Edit Daftar Massal'}
+                          </button>
+                          {fld.type === 'dropdown' && (
+                            <button
+                              type="button"
+                              disabled={loadingStudentsFieldId === fld.id}
+                              onClick={() => void handleLoadStudentsToField(fld.id)}
+                              className="cursor-pointer rounded-lg border border-[#0D3B66]/25 bg-[#EBF3FA] px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] hover:bg-[#dceaf7] disabled:opacity-55"
+                            >
+                              {loadingStudentsFieldId === fld.id ? 'Memuat Siswa...' : 'Muat dari Siswa & Kelas'}
+                            </button>
+                          )}
+                          {(fld.options?.length ?? 0) > 10 && (
+                            <span className="text-[11px] text-[#6E7A8A]">
+                              Total {fld.options?.length} pilihan
                             </span>
-                            <input
-                              type="text"
-                              value={optVal}
-                              onChange={(e) => {
-                                const nextOpts = [...(fld.options ?? ['Pilihan 1'])];
-                                nextOpts[optIdx] = e.target.value;
+                          )}
+                        </div>
+
+                        {bulkOptionsFieldId === fld.id ? (
+                          <div className="space-y-2 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3">
+                            <p className="text-[11px] text-[#4B586B]">
+                              Tempel atau ketik daftar pilihan (satu baris per pilihan, misal: 8E01 NAMA PANJANG).
+                            </p>
+                            <textarea
+                              rows={6}
+                              value={bulkOptionsDraft}
+                              onChange={(e) => setBulkOptionsDraft(e.target.value)}
+                              className="font-mono-code w-full rounded-lg border border-[#C4B7A0] bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const lines = bulkOptionsDraft
+                                    .split(/\r?\n/)
+                                    .map((s) => s.trim())
+                                    .filter(Boolean)
+                                    .slice(0, 500);
+                                  if (lines.length > 0) {
+                                    setFields((prev) =>
+                                      prev.map((x, i) => (i === idx ? { ...x, options: lines } : x))
+                                    );
+                                    setBulkOptionsFieldId(null);
+                                  }
+                                }}
+                                className="cursor-pointer rounded-lg bg-[#0D3B66] px-3 py-1.5 text-xs font-semibold text-white"
+                              >
+                                Simpan Daftar Pilihan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBulkOptionsFieldId(null)}
+                                className="cursor-pointer rounded-lg border border-[#C4B7A0] bg-white px-3 py-1.5 text-xs font-medium text-[#4B586B]"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {(fld.options ?? ['Pilihan 1'])
+                              .slice(0, expandedOptionFieldIds[fld.id] ? undefined : 10)
+                              .map((optVal, optIdx) => (
+                                <div key={optIdx} className="flex items-center gap-2 text-xs">
+                                  <span className="font-mono-code w-5 shrink-0 text-center text-[#6E7A8A]">
+                                    {fld.type === 'radio' ? '( )' : fld.type === 'checkbox' ? '[ ]' : `${optIdx + 1}.`}
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={optVal}
+                                    onChange={(e) => {
+                                      const nextOpts = [...(fld.options ?? ['Pilihan 1'])];
+                                      nextOpts[optIdx] = e.target.value;
+                                      setFields((prev) =>
+                                        prev.map((x, i) => (i === idx ? { ...x, options: nextOpts } : x))
+                                      );
+                                    }}
+                                    className="min-w-0 flex-1 border-b border-[#E2D9C8] py-1 text-xs text-[#1E293B] focus:border-[#0D3B66] focus:outline-none"
+                                  />
+                                  {(fld.options?.length ?? 0) > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextOpts = (fld.options ?? []).filter((_, k) => k !== optIdx);
+                                        setFields((prev) =>
+                                          prev.map((x, i) => (i === idx ? { ...x, options: nextOpts } : x))
+                                        );
+                                      }}
+                                      aria-label="Hapus pilihan"
+                                      className="cursor-pointer rounded p-1 text-[#6E7A8A] hover:bg-[#FDECEE] hover:text-[#A61D2F]"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            {(fld.options?.length ?? 0) > 10 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedOptionFieldIds((prev) => ({ ...prev, [fld.id]: !prev[fld.id] }))
+                                }
+                                className="cursor-pointer pl-7 text-[11px] font-semibold text-[#4B586B] hover:text-[#0D3B66] hover:underline"
+                              >
+                                {expandedOptionFieldIds[fld.id]
+                                  ? 'Ringkas daftar pilihan'
+                                  : `Lihat semua (${fld.options?.length} pilihan)`}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextOpts = [...(fld.options ?? []), `Pilihan ${(fld.options?.length ?? 0) + 1}`];
                                 setFields((prev) =>
                                   prev.map((x, i) => (i === idx ? { ...x, options: nextOpts } : x))
                                 );
                               }}
-                              className="min-w-0 flex-1 border-b border-[#E2D9C8] py-1 text-xs text-[#1E293B] focus:border-[#0D3B66] focus:outline-none"
+                              className="mt-1 inline-flex cursor-pointer items-center gap-1 pl-7 text-xs font-semibold text-[#0D3B66] hover:underline"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>Tambah pilihan</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {isQuiz && !isSection && (
+                      <div className="mt-3 grid gap-2.5 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-2.5 text-xs sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#4B586B]">
+                            Bobot Poin
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            step="0.01"
+                            value={typeof fld.points === 'number' ? fld.points : ''}
+                            onChange={(e) => {
+                              const rawNum = e.target.value.trim();
+                              const val = rawNum === '' ? undefined : Number(rawNum);
+                              setFields((prev) =>
+                                prev.map((x, i) =>
+                                  i === idx ? { ...x, points: val !== undefined && Number.isFinite(val) ? val : undefined } : x
+                                )
+                              );
+                            }}
+                            placeholder="Opsional (misal 2.5)"
+                            className="font-mono-code w-full min-w-0 rounded-lg border border-[#C4B7A0] bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#4B586B]">
+                            Kunci Jawaban
+                          </label>
+                          {(fld.type === 'radio' || fld.type === 'dropdown') && fld.options && fld.options.length > 0 ? (
+                            <select
+                              value={typeof fld.answerKey === 'string' ? fld.answerKey : ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFields((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, answerKey: val || undefined } : x))
+                                );
+                              }}
+                              className="w-full min-w-0 rounded-lg border border-[#C4B7A0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0D3B66]"
+                            >
+                              <option value="">Belum diisi</option>
+                              {fld.options.slice(0, 50).map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              value={Array.isArray(fld.answerKey) ? fld.answerKey.join(', ') : (fld.answerKey ?? '')}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFields((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, answerKey: val || undefined } : x))
+                                );
+                              }}
+                              placeholder="Jawaban benar..."
+                              className="w-full min-w-0 rounded-lg border border-[#C4B7A0] bg-white px-2.5 py-1.5 text-xs"
                             />
-                            {(fld.options?.length ?? 0) > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const nextOpts = (fld.options ?? []).filter((_, k) => k !== optIdx);
-                                  setFields((prev) =>
-                                    prev.map((x, i) => (i === idx ? { ...x, options: nextOpts } : x))
-                                  );
-                                }}
-                                aria-label="Hapus pilihan"
-                                className="cursor-pointer rounded p-1 text-[#6E7A8A] hover:bg-[#FDECEE] hover:text-[#A61D2F]"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextOpts = [...(fld.options ?? []), `Pilihan ${(fld.options?.length ?? 0) + 1}`];
-                            setFields((prev) =>
-                              prev.map((x, i) => (i === idx ? { ...x, options: nextOpts } : x))
-                            );
-                          }}
-                          className="mt-1 inline-flex cursor-pointer items-center gap-1 pl-7 text-xs font-semibold text-[#0D3B66] hover:underline"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Tambah pilihan</span>
-                        </button>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -1662,47 +2069,98 @@ export function FormsBuilderView({
 
               {formTab === 'questions' && (
                 <div className="space-y-3">
-                  {selectedForm.schemaJson.fields.map((fld, idx) => (
-                    <div
-                      key={fld.id}
-                      className={`rounded-xl border p-3.5 text-xs ${fld.type === 'section'
-                          ? 'border-[#C79A3A] border-t-4 border-t-[#C79A3A] bg-[#FEF6E2]/50'
-                          : 'border-[#E2D9C8] bg-[#FAF8F5]'
-                        }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-[#0D3B66]">
-                          {fld.type === 'section' ? fld.label : `${idx + 1}. ${fld.label}`}
-                          {fld.required ? ' *' : ''}
+                  {(selectedForm.purpose === 'quiz' ||
+                    selectedForm.schemaJson.isQuiz ||
+                    selectedForm.schemaJson.fields.some((f) => typeof f.points === 'number' && f.points > 0)) && (() => {
+                    const scored = selectedForm.schemaJson.fields.filter(
+                      (f) => f.type !== 'section' && typeof f.points === 'number' && f.points > 0
+                    );
+                    const totalPts = Math.round(scored.reduce((s, f) => s + (f.points ?? 0), 0) * 100) / 100;
+                    const keyedCount = scored.filter((f) =>
+                      Array.isArray(f.answerKey) ? f.answerKey.length > 0 : Boolean(String(f.answerKey ?? '').trim())
+                    ).length;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0D3B66]/20 bg-[#EBF3FA] px-4 py-2.5 text-xs font-semibold text-[#0D3B66]">
+                        <span>
+                          Lembar Jawaban Berbobot: {scored.length} nomor | Total Bobot: {totalPts} poin
                         </span>
-                        <span className="inline-flex items-center whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#4B586B]">
-                          {fld.type === 'section'
-                            ? 'Pemisah Bagian'
-                            : fld.type === 'checkbox'
-                              ? 'Kotak Centang'
-                              : fld.type === 'radio'
-                                ? 'Pilihan Tunggal'
-                                : fld.type === 'dropdown'
-                                  ? 'Dropdown'
-                                  : fld.type === 'rating'
-                                    ? 'Bintang 1-5'
-                                    : fld.type === 'linear_scale'
-                                      ? 'Skala 1-5'
-                                      : fld.type}
+                        <span className="font-mono-code">
+                          Kunci Terisi: {keyedCount}/{scored.length}
                         </span>
                       </div>
-                      {fld.description && <p className="mt-1 text-[11px] text-[#4B586B]">{fld.description}</p>}
-                      {fld.options && fld.options.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {fld.options.map((opt) => (
-                            <span key={opt} className="rounded-lg border border-[#E2D9C8] bg-white px-2.5 py-1 text-[11px] text-[#1E293B]">
-                              {opt}
+                    );
+                  })()}
+                  {selectedForm.schemaJson.fields.map((fld, idx) => {
+                    const isExpanded = Boolean(expandedOptionFieldIds[fld.id]);
+                    const opts = fld.options ?? [];
+                    const visibleOpts = isExpanded || opts.length <= 12 ? opts : opts.slice(0, 8);
+                    return (
+                      <div
+                        key={fld.id}
+                        className={`rounded-xl border p-3.5 text-xs ${fld.type === 'section'
+                            ? 'border-[#C79A3A] border-t-4 border-t-[#C79A3A] bg-[#FEF6E2]/50'
+                            : 'border-[#E2D9C8] bg-[#FAF8F5]'
+                          }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-[#0D3B66]">
+                            {fld.type === 'section' ? fld.label : `${idx + 1}. ${fld.label}`}
+                            {fld.required ? ' *' : ''}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {typeof fld.points === 'number' && fld.points > 0 && (
+                              <span className="font-mono-code inline-flex items-center whitespace-nowrap rounded-full bg-[#FEF6E2] px-2.5 py-0.5 text-[11px] font-bold text-[#7A5A12]">
+                                {fld.points} poin
+                              </span>
+                            )}
+                            {fld.answerKey && (
+                              <span className="font-mono-code inline-flex items-center whitespace-nowrap rounded-full bg-[#EAF4EE] px-2.5 py-0.5 text-[11px] font-bold text-[#2B593F]">
+                                Kunci: {Array.isArray(fld.answerKey) ? fld.answerKey.join(', ') : fld.answerKey}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#4B586B]">
+                              {fld.type === 'section'
+                                ? 'Pemisah Bagian'
+                                : fld.type === 'checkbox'
+                                  ? 'Kotak Centang'
+                                  : fld.type === 'radio'
+                                    ? 'Pilihan Tunggal'
+                                    : fld.type === 'dropdown'
+                                      ? 'Dropdown'
+                                      : fld.type === 'rating'
+                                        ? 'Bintang 1-5'
+                                        : fld.type === 'linear_scale'
+                                          ? 'Skala 1-5'
+                                          : fld.type}
                             </span>
-                          ))}
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        {fld.description && <p className="mt-1 text-[11px] text-[#4B586B]">{fld.description}</p>}
+                        {opts.length > 0 && (
+                          <div className="mt-2 space-y-1.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {visibleOpts.map((opt) => (
+                                <span key={opt} className="rounded-lg border border-[#E2D9C8] bg-white px-2.5 py-1 text-[11px] text-[#1E293B]">
+                                  {opt}
+                                </span>
+                              ))}
+                            </div>
+                            {opts.length > 12 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedOptionFieldIds((prev) => ({ ...prev, [fld.id]: !prev[fld.id] }))
+                                }
+                                className="cursor-pointer text-[11px] font-semibold text-[#0D3B66] hover:underline"
+                              >
+                                {isExpanded ? 'Ringkas daftar pilihan' : `Lihat semua (${opts.length} pilihan)`}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1850,7 +2308,14 @@ export function FormsBuilderView({
                             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2D9C8] bg-[#FAF8F5] p-3.5 text-xs"
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="font-semibold text-[#0D3B66]">{String(headingName)}</div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-[#0D3B66]">{String(headingName)}</span>
+                                {sub.grading?.isGraded && (
+                                  <span className="font-mono-code inline-flex items-center whitespace-nowrap rounded-full bg-[#EAF4EE] px-2.5 py-0.5 text-[11px] font-bold text-[#2B593F]">
+                                    Nilai: {sub.grading.score100} / 100 ({sub.grading.correctCount}/{sub.grading.gradedCount} benar)
+                                  </span>
+                                )}
+                              </div>
                               <div className="mt-1 text-[11px] text-[#4B586B]">
                                 {Object.entries(sub.answersJson)
                                   .map(([k, v]) => {

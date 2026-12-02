@@ -164,6 +164,8 @@ export function translateAuditAction(action: string): string {
       return 'Asisten AI membuat pengumuman kelas baru';
     case 'AI_FORM_CREATED':
       return 'Asisten AI membuat draf formulir baru';
+    case 'AI_FORM_UPDATED':
+      return 'Asisten AI memperbarui isi, bobot, atau kunci formulir';
     case 'AI_CURRICULUM_CREATED':
       return 'Asisten AI menambahkan topik bank kurikulum';
     case 'AI_RPM_CREATED':

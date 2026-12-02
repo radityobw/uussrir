@@ -365,6 +365,7 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
     items: [
       { label: 'Buat draf kuis baru', prompt: 'Buat kuis Narrative Text' },
       { label: 'Buka ruang kuis live', prompt: 'Buka ruang live untuk kuis Descriptive Text kelas 8A' },
+      { label: 'Buat lembar jawaban berbobot', prompt: 'Buatkan formulir lembar jawaban Asesmen Sumatif Kelas 8 EFGH 40 soal' },
       { label: 'Buat formulir survei', prompt: 'Buat formulir Survei Minat Belajar Siswa' },
       { label: 'Cek tanggapan formulir', prompt: 'Lihat tanggapan formulir siswa' },
       { label: 'Setujui kiriman formulir', prompt: 'Setujui kiriman formulir yang menunggu' },

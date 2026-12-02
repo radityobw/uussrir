@@ -7,9 +7,11 @@ import {
   exportRowsToSafeCsv,
   exportRowsToSafeExcelXml,
   generateOpaqueToken,
+  gradeFormSubmission,
   hashToken,
   PublicFormSubmitSchema,
   ShareLinkCreateSchema,
+  toPublicFormSchema,
   UpdateFormSchema,
   validateFormDag,
   validateSubmissionAgainstForm,
@@ -327,7 +329,7 @@ export function registerFormsRoutes(
         id: form.id,
         title: form.title,
         purpose: form.purpose,
-        schema: form.schemaJson,
+        schema: toPublicFormSchema(form.schemaJson),
         maxSubmissions: form.maxSubmissions,
       },
     });
@@ -489,7 +491,26 @@ export function registerFormsRoutes(
       consentMeta: parsed.data.consent ? { ...parsed.data.consent, policyVersion: 'v1.0-uupdp' } : null,
     });
 
-    return c.json({ submissionId: submission.id, status: submission.approvalStatus }, 201);
+    const grading = gradeFormSubmission(form.schemaJson, evalResult.sanitizedAnswers);
+    const quizResult =
+      form.schemaJson.isQuiz && form.schemaJson.showScoreAfterSubmit && grading.isGraded
+        ? {
+            earnedPoints: grading.earnedPoints,
+            maxPoints: grading.maxPoints,
+            score100: grading.score100,
+            correctCount: grading.correctCount,
+            gradedCount: grading.gradedCount,
+          }
+        : undefined;
+
+    return c.json(
+      {
+        submissionId: submission.id,
+        status: submission.approvalStatus,
+        ...(quizResult ? { quizResult } : {}),
+      },
+      201
+    );
   });
 
   // Submissions Review, Student Provisioning, & Safe Export (M03 + M05)
@@ -513,7 +534,15 @@ export function registerFormsRoutes(
     }
 
     const items = await deps.store.listFormSubmissions(auth.user.workspaceId, form.id);
-    return c.json({ items });
+    const isScoredForm =
+      form.purpose === 'quiz' ||
+      Boolean(form.schemaJson.isQuiz) ||
+      form.schemaJson.fields.some((f) => typeof f.points === 'number' && f.points > 0);
+    return c.json({
+      items: isScoredForm
+        ? items.map((s) => ({ ...s, grading: gradeFormSubmission(form.schemaJson, s.answersJson) }))
+        : items,
+    });
   });
 
   app.post('/api/v1/forms/:id/submissions/:subId/approve', async (c) => {
@@ -692,11 +721,16 @@ export function registerFormsRoutes(
       ? await deps.store.getActiveClassById(auth.user.workspaceId, form.schemaJson.targetClassId)
       : null;
 
+    const isScoredForm =
+      form.purpose === 'quiz' ||
+      Boolean(form.schemaJson.isQuiz) ||
+      form.schemaJson.fields.some((f) => typeof f.points === 'number' && f.points > 0);
     const fieldDefs = form.schemaJson.fields.filter((f) => f.type !== 'section');
     const headers = [
       'Submission ID',
       'Status',
       'Submitted At',
+      ...(isScoredForm ? ['Skor Diperoleh', 'Skor Maksimal', 'Nilai (Skala 100)', 'Jumlah Benar'] : []),
       ...fieldDefs.map((f) => f.label),
       'Kelas Tujuan',
       'Nama Orang Tua / Wali (Izin)',
@@ -711,10 +745,14 @@ export function registerFormsRoutes(
         agreed?: boolean;
       } | null;
       const consentText = consentInfo?.agreed ? `Granted (${consentInfo.guardianName ?? '-'})` : 'None';
+      const grading = isScoredForm ? gradeFormSubmission(form.schemaJson, s.answersJson) : null;
       return [
         s.id,
         s.approvalStatus,
         s.createdAt.toISOString(),
+        ...(grading
+          ? [grading.earnedPoints, grading.maxPoints, grading.score100, grading.correctCount]
+          : []),
         ...fieldDefs.map((f) => {
           const v = s.answersJson[f.id];
           return Array.isArray(v) ? v.join('; ') : (v ?? '');

@@ -3,9 +3,11 @@ import type { AdapterRegistry } from '@uussrir/adapters';
 import {
   COMPACT_RPM_SECTION_BLOCKS,
   computePurgeAt,
+  distributeQuestionPoints,
   extractCalendarEventsFromText,
   generateAnnualEnglishSchedule,
   MaterialVisibilitySchema,
+  parseAnswerKeyText,
   pseudonymizeStudentText,
   sanitizeCopilotMarkdown,
   sanitizeRichDocumentHtml,
@@ -16,7 +18,9 @@ import {
   type CalendarEvent,
   type CalendarWeekday,
   type FolderScope,
+  type FormField,
   type FormPurpose,
+  type FormSchemaDef,
   type MaterialVisibility,
   type RpmContent,
 } from '@uussrir/validators';
@@ -183,8 +187,8 @@ export const COPILOT_TOOL_CATALOG: CopilotToolMeta[] = [
   { name: 'delete_announcement', tier: 2, module: 'students', label: 'Hapus Pengumuman', description: 'Menghapus pengumuman aktif.' },
   { name: 'list_forms', tier: 0, module: 'forms', label: 'Lihat Daftar Formulir', description: 'Melihat formulir pendaftaran dan survei siswa.' },
   { name: 'list_form_submissions', tier: 0, module: 'forms', label: 'Lihat Tanggapan Formulir', description: 'Melihat kiriman tanggapan formulir beserta status persetujuan.' },
-  { name: 'create_form', tier: 1, module: 'forms', label: 'Buat Formulir Baru', description: 'Membuat draf formulir online siap lengkapi.' },
-  { name: 'update_form', tier: 1, module: 'forms', label: 'Edit Formulir', description: 'Mengubah judul atau status formulir.' },
+  { name: 'create_form', tier: 1, module: 'forms', label: 'Buat Formulir Baru', description: 'Membuat draf formulir online maupun Lembar Jawaban berbobot dengan kunci jawaban otomatis.' },
+  { name: 'update_form', tier: 1, module: 'forms', label: 'Edit Formulir', description: 'Mengubah judul, jumlah soal, bobot nilai, daftar nama siswa, atau kunci jawaban formulir.' },
   { name: 'publish_form', tier: 2, module: 'forms', label: 'Terbitkan Formulir', description: 'Membuka formulir agar bisa diisi oleh siswa atau wali.' },
   { name: 'approve_form_submission', tier: 2, module: 'forms', label: 'Setujui Kiriman Formulir', description: 'Menyetujui kiriman formulir dan mendaftarkan siswa jika formulir pendaftaran.' },
   { name: 'reject_form_submission', tier: 2, module: 'forms', label: 'Tolak Kiriman Formulir', description: 'Menolak kiriman formulir yang masih menunggu pemeriksaan.' },
@@ -585,6 +589,101 @@ function buildStarterRpmContent(params: {
   };
 }
 
+const POLITE_LEAD_IN_RX =
+  /^(?:tolong|mohon|silakan|silahkan|coba|yuk|ayo|bisa(?:kah)?|boleh(?:kah)?|minta(?:\s+tolong)?|bantu(?:\s+saya|\s+ibu)?|saya\s+(?:mau|ingin|perlu|butuh)|aku\s+(?:mau|ingin)|mau|ingin|maukah|sudikah)(?:\s+(?:kamu|anda|asisten|dong|ya|deh|lah|nih|saya|ibu|bantu|tolong))*\s+/i;
+
+function stripPoliteLeadIn(raw: string): string {
+  let out = raw
+    .trim()
+    .replace(
+      /^(?:halo|hallo|hai|hi|hello|assalamualaikum|selamat\s+(?:pagi|siang|sore|malam))(?:\s+(?:bu|ibu|asisten|kak|min))?[,!.\s]+/i,
+      ''
+    )
+    .trim();
+  for (let i = 0; i < 4; i++) {
+    const next = out.replace(POLITE_LEAD_IN_RX, '').trim();
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+export function parseTargetClassesFromText(text: string): string[] {
+  const result: string[] = [];
+  const pushUnique = (code: string) => {
+    const norm = code.trim().toUpperCase();
+    if (/^[789][A-Z]$/.test(norm) && !result.includes(norm)) {
+      result.push(norm);
+    }
+  };
+
+  // Range: kelas 8E-8H or 8E sampai 8H
+  for (const m of text.matchAll(
+    /\b(?:kelas\s*)?([789])\s*([A-Ja-j])\s*(?:-|sampai|s\.?d\.?|hingga)\s*(?:kelas\s*)?\1?\s*([A-Ja-j])\b/gi
+  )) {
+    const grade = m[1];
+    const start = m[2].toUpperCase().charCodeAt(0);
+    const end = m[3].toUpperCase().charCodeAt(0);
+    if (end >= start && end - start <= 10) {
+      for (let c = start; c <= end; c++) {
+        pushUnique(`${grade}${String.fromCharCode(c)}`);
+      }
+    }
+  }
+
+  // Grouped: kelas 8 EFGH or 8EFGH or kelas 8 E, F, G, H
+  for (const m of text.matchAll(/\b(?:kelas\s+)?([789])\s*([A-Ja-j]{2,8})\b/g)) {
+    const grade = m[1];
+    const letters = m[2].toUpperCase();
+    for (const ch of letters) {
+      pushUnique(`${grade}${ch}`);
+    }
+  }
+
+  for (const m of text.matchAll(/\bkelas\s*([789])\s+([A-Ja-j](?:\s*(?:,|dan|&|\s)\s*[A-Ja-j])+)\b/gi)) {
+    const grade = m[1];
+    for (const ch of m[2].replace(/[^A-Za-z]/g, '').toUpperCase()) {
+      pushUnique(`${grade}${ch}`);
+    }
+  }
+
+  // Explicit tokens: 8E, 8F, 8G, 8H
+  for (const m of text.matchAll(/\b([789][A-Ja-j])\b/g)) {
+    pushUnique(m[1]);
+  }
+
+  return result;
+}
+
+function formatFormTitleText(raw: string): string {
+  const normalizedYears = raw.replace(/\b(20\d{2})\s+(20\d{2})\b/g, '$1/$2');
+  const cleaned = cleanQuotedOrTrailingText(normalizedYears);
+  if (!cleaned) return '';
+  if (/^[A-Z]/.test(cleaned)) {
+    return cleaned.slice(0, 180);
+  }
+  const keepUpper = new Set(['EFGH', 'ABCD', 'PTS', 'PAS', 'STS', 'SAS', 'UAS', 'UTS', 'RPM', 'LKM', 'LJK', 'SMPN']);
+  return cleaned
+    .split(/\s+/)
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (
+        keepUpper.has(upper) ||
+        /^20\d{2}\/20\d{2}$/.test(word) ||
+        /^[789][A-Za-z]$/.test(word) ||
+        (word === upper && word.length >= 2 && /[A-Z]/.test(word))
+      ) {
+        return upper;
+      }
+      if (/^[a-z]+$/.test(word) && word.length <= 2) {
+        return word === 'di' || word === 'ke' ? word : word.charAt(0).toUpperCase() + word.slice(1);
+      }
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(' ')
+    .slice(0, 180);
+}
+
 /**
  * Resolves explicit tool calls or natural-language Indonesian commands across all 12 modules.
  */
@@ -619,15 +718,39 @@ export function resolveCopilotIntent(params: {
     return { tool: 'read_secrets', args: {} };
   }
 
-  const isCreate = /^(?:tolong\s+|coba\s+)?(?:buat|buatkan|bikin|bikinkan|tambah|tambahkan|input|catat|tulis|daftarkan)\b/i.test(lower);
-  const isUpdate = /^(?:tolong\s+|coba\s+)?(?:ubah|ganti|edit|perbarui|revisi|naikkan|duplikat|duplikasi|salin|geser|pindah|pindahkan|jadwalkan\s+ulang|aktifkan)\b/i.test(lower);
-  const isDelete = /^(?:tolong\s+|coba\s+)?(?:hapus|buang|keluarkan)\b/i.test(lower);
-  const isPublish = /\b(?:terbitkan|publikasikan|bagikan|buka\s+akses)\b/i.test(lower);
-  const isRestore = /\b(?:pulihkan|kembalikan)\b/i.test(lower);
+  const strippedActionTrimmed = stripPoliteLeadIn(trimmed) || trimmed;
+  const strippedActionLower = strippedActionTrimmed.toLowerCase();
+  const isHowToQuestion =
+    /^(?:(?:halo|hallo|hai|hi|permisi|bu|ibu)[,!\s]+)?(?:bagaimana|gimana|kenapa|mengapa|apa\s+(?:itu|bedanya|fungsi|manfaat|maksud)|jelaskan|ceritakan|terangkan|bantu\s+(?:jelaskan|terangkan|ceritakan))\b/i.test(
+      lower
+    ) ||
+    /^(?:bagaimana|gimana|kenapa|mengapa|apa\s+(?:itu|bedanya|fungsi|manfaat|maksud)|jelaskan|ceritakan|terangkan)\b/i.test(
+      strippedActionLower
+    );
+
+  const isCreate =
+    !isHowToQuestion &&
+    /^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|membikin|tambah|tambahkan|menambahkan|susun|susunkan|menyusun|siapkan|menyiapkan|input|catat|tulis|tuliskan|daftarkan)\b/i.test(
+      strippedActionLower
+    );
+  const isUpdate =
+    !isHowToQuestion &&
+    /^(?:ubah|mengubah|ganti|mengganti|edit|mengedit|perbarui|memperbarui|revisi|naikkan|duplikat|duplikasi|salin|geser|pindah|pindahkan|jadwalkan\s+ulang|aktifkan|isi(?:\s+kunci)?|atur(?:\s+kunci)?|sinkron(?:kan)?)\b/i.test(
+      strippedActionLower
+    );
+  const isDelete =
+    !isHowToQuestion && /^(?:hapus|menghapus|buang|keluarkan)\b/i.test(strippedActionLower);
+  const isPublish = !isHowToQuestion && /\b(?:terbitkan|publikasikan|bagikan|buka\s+akses)\b/i.test(lower);
+  const isRestore = !isHowToQuestion && /\b(?:pulihkan|kembalikan)\b/i.test(lower);
   const isRead =
-    /^(?:tolong\s+|coba\s+)?(?:lihat|tampilkan|daftar|cek|periksa|ringkas|rangkum|cari)\b/i.test(lower) ||
-    lower.includes('apa saja') ||
-    lower.includes('berapa jumlah');
+    !isHowToQuestion &&
+    (/^(?:lihat|tampilkan|daftar|cek|periksa|ringkas|rangkum|cari|carikan)\b/i.test(strippedActionLower) ||
+      lower.includes('apa saja') ||
+      lower.includes('berapa jumlah'));
+
+  if (isHowToQuestion && !hasAttachments) {
+    return { tool: 'general_chat', args: {} };
+  }
 
   // If attachments exist without an explicit write verb, keep Tier 0 multimodal summary path
   if (hasAttachments && !isCreate && !isUpdate && !isDelete && !isPublish && !isRestore) {
@@ -904,8 +1027,11 @@ export function resolveCopilotIntent(params: {
       !lower.includes('tujuan pembelajaran') &&
       !lower.includes('formulir') &&
       !lower.includes('form') &&
+      !lower.includes('lembar jawaban') &&
+      !lower.includes('ljk') &&
       !lower.includes('kuis') &&
       !lower.includes('ujian') &&
+      !lower.includes('asesmen') &&
       !lower.includes('nilai') &&
       !lower.includes('siswa') &&
       !lower.includes('rpm') &&
@@ -918,15 +1044,24 @@ export function resolveCopilotIntent(params: {
       !lower.includes('handout') &&
       !lower.includes('notulen')
     ) {
-      const m = trimmed.match(/kelas\s+(.+)$/i);
+      const m = strippedActionTrimmed.match(/kelas\s+(.+)$/i);
       return { tool: 'delete_class', args: { query: cleanQuotedOrTrailingText(m?.[1] ?? '') } };
     }
     if (lower.includes('folder')) {
-      const m = trimmed.match(/folder\s+(.+)$/i);
+      const m = strippedActionTrimmed.match(/folder\s+(.+)$/i);
       return { tool: 'delete_folder', args: { query: cleanQuotedOrTrailingText(m?.[1] ?? '') } };
     }
-    if (lower.includes('siswa')) {
-      const m = trimmed.match(/siswa\s+(.+)$/i);
+    if (
+      lower.includes('siswa') &&
+      !lower.includes('formulir') &&
+      !lower.includes('form') &&
+      !lower.includes('lembar jawaban') &&
+      !lower.includes('ljk') &&
+      !lower.includes('kuis') &&
+      !lower.includes('ujian') &&
+      !lower.includes('asesmen')
+    ) {
+      const m = strippedActionTrimmed.match(/siswa\s+(.+)$/i);
       return { tool: 'delete_student', args: { query: cleanQuotedOrTrailingText(m?.[1] ?? '') } };
     }
     if (lower.includes('pengumuman')) {
@@ -998,7 +1133,7 @@ export function resolveCopilotIntent(params: {
         !/\b20\d{2}-\d{2}-\d{2}\b/.test(lower))
     ) {
       const titleClean = cleanQuotedOrTrailingText(
-        trimmed.replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|bikin|bikinkan|tambah|tambahkan)\s+(?:kalender\s+akademik|kalender)\s*/i, '')
+        strippedActionTrimmed.replace(/^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|membikin|tambah|tambahkan|menambahkan|susun|susunkan|siapkan)\s+(?:kalender\s+akademik|kalender)\s*/i, '')
       );
       return {
         tool: 'create_academic_calendar',
@@ -1017,8 +1152,8 @@ export function resolveCopilotIntent(params: {
       const cleanedTitle =
         extracted[0]?.title ||
         cleanQuotedOrTrailingText(
-          trimmed
-            .replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|tambah|tambahkan|catat)\s+(?:agenda|jadwal|hari\s+libur|libur)?(?:\s+(?:di\s+)?kalender)?\s*/i, '')
+          strippedActionTrimmed
+            .replace(/^(?:buat|buatkan|membuat|bikin|tambah|tambahkan|catat|tuliskan?)\s+(?:agenda|jadwal|hari\s+libur|libur)?(?:\s+(?:di\s+)?kalender)?\s*/i, '')
             .replace(/\b20\d{2}-\d{2}-\d{2}\b/g, '')
         ) ||
         'Agenda Sekolah Baru';
@@ -1047,8 +1182,11 @@ export function resolveCopilotIntent(params: {
       !lower.includes('formulir') &&
       !lower.includes('form') &&
       !lower.includes('survei') &&
+      !lower.includes('lembar jawaban') &&
+      !lower.includes('ljk') &&
       !lower.includes('kuis') &&
       !lower.includes('ujian') &&
+      !lower.includes('asesmen') &&
       !lower.includes('soal') &&
       !lower.includes('nilai') &&
       !lower.includes('siswa') &&
@@ -1058,7 +1196,7 @@ export function resolveCopilotIntent(params: {
       !lower.includes('berita acara') &&
       !lower.includes('handout')
     ) {
-      const clsMatch = trimmed.match(/kelas\s+([789][a-zA-Z0-9-]{0,12})/i);
+      const clsMatch = strippedActionTrimmed.match(/kelas\s+([789][a-zA-Z0-9-]{0,12})/i);
       const name = cleanQuotedOrTrailingText(clsMatch?.[1] ?? '8C').toUpperCase();
       return {
         tool: 'create_class',
@@ -1068,11 +1206,25 @@ export function resolveCopilotIntent(params: {
         },
       };
     }
-    if (lower.includes('siswa')) {
+    if (
+      lower.includes('siswa') &&
+      !lower.includes('formulir') &&
+      !lower.includes('form') &&
+      !lower.includes('survei') &&
+      !lower.includes('lembar jawaban') &&
+      !lower.includes('ljk') &&
+      !lower.includes('kuis') &&
+      !lower.includes('ujian') &&
+      !lower.includes('asesmen') &&
+      !lower.includes('nilai') &&
+      !lower.includes('pengumuman') &&
+      !lower.includes('rpm') &&
+      !lower.includes('lkm')
+    ) {
       const nisMatch = trimmed.match(/(?:nis|kode)\s*[:=]?\s*([0-9]{4,20})/i);
       const waliMatch = trimmed.match(/(?:wali|orang\s*tua)\s*[:=]?\s*(.+)$/i);
-      const namePart = trimmed
-        .replace(/^(?:tolong\s+|coba\s+)?(?:tambah|tambahkan|buat|buatkan|daftarkan)\s+(?:data\s+|akun\s+)?siswa\s+(?:baru\s+)?(?:bernama\s+)?/i, '')
+      const namePart = strippedActionTrimmed
+        .replace(/^(?:tambah|tambahkan|menambahkan|buat|buatkan|daftarkan)\s+(?:data\s+|akun\s+)?siswa\s+(?:baru\s+)?(?:bernama\s+)?/i, '')
         .replace(/\b(?:nis|kode)\s*[:=]?\s*[0-9]{4,20}.*$/i, '')
         .replace(/\b(?:wali|orang\s*tua)\s*[:=]?\s*.*$/i, '');
       return {
@@ -1085,11 +1237,11 @@ export function resolveCopilotIntent(params: {
       };
     }
     if (lower.includes('pengumuman')) {
-      const colonIdx = trimmed.indexOf(':');
+      const colonIdx = strippedActionTrimmed.indexOf(':');
       const bodyRaw =
         colonIdx >= 0
-          ? trimmed.slice(colonIdx + 1)
-          : trimmed.replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|tulis|tambah|tambahkan)\s+pengumuman(?:\s+untuk\s+kelas\s+[a-z0-9]+)?\s*/i, '');
+          ? strippedActionTrimmed.slice(colonIdx + 1)
+          : strippedActionTrimmed.replace(/^(?:buat|buatkan|membuat|tulis|tuliskan|tambah|tambahkan)\s+pengumuman(?:\s+untuk\s+kelas\s+[a-z0-9]+)?\s*/i, '');
       const clsMatch = trimmed.match(/kelas\s+([789][a-zA-Z0-9]{0,5})/i);
       const cleanBody = cleanQuotedOrTrailingText(bodyRaw) || 'Harap membawa kamus Bahasa Inggris pada pertemuan berikutnya.';
       return {
@@ -1119,7 +1271,7 @@ export function resolveCopilotIntent(params: {
               ? 'exam_sheet'
               : 'general';
       const cleanedTitle = cleanQuotedOrTrailingText(
-        trimmed.replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|bikin|bikinkan|tambah|tambahkan|tulis)\s+(?:dokumen\s+word\s*)?/i, '')
+        strippedActionTrimmed.replace(/^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|tambah|tambahkan|tulis|tuliskan|susun|susunkan)\s+(?:dokumen\s+word\s*)?/i, '')
       );
       return {
         tool: 'create_word_document',
@@ -1130,19 +1282,19 @@ export function resolveCopilotIntent(params: {
       };
     }
     if (lower.includes('kurikulum') || lower.includes('capaian') || lower.includes('tujuan pembelajaran')) {
-      const topicMatch = trimmed.match(/(?:tentang|topik|kurikulum|materi)\s+(.+)$/i);
+      const topicMatch = strippedActionTrimmed.match(/(?:tentang|topik|kurikulum|materi)\s+(.+)$/i);
       return {
         tool: 'create_curriculum',
         args: {
           gradeLevel: inferGradeLevel(trimmed),
-          topic: cleanQuotedOrTrailingText(topicMatch?.[1] ?? trimmed) || 'Expressing Opinion & Agreement',
+          topic: cleanQuotedOrTrailingText(topicMatch?.[1] ?? strippedActionTrimmed) || 'Expressing Opinion & Agreement',
         },
       };
     }
     if (lower.includes('rpm') || lower.includes('rencana') || lower.includes('lkm') || lower.includes('modul ajar')) {
-      const topicMatch = trimmed.match(/(?:tentang|topik|judul|materi)\s+(.+)$/i);
-      const fallback = trimmed
-        .replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|susun)\s+(?:rpm|lkm|rencana(?:\s+ajar)?|modul(?:\s+ajar)?)(?:\s+kelas\s+[789][a-z]?)?\s*/i, '')
+      const topicMatch = strippedActionTrimmed.match(/(?:tentang|topik|judul|materi)\s+(.+)$/i);
+      const fallback = strippedActionTrimmed
+        .replace(/^(?:buat|buatkan|membuat|membuatkan|bikin|susun|susunkan|siapkan)\s+(?:rpm|lkm|rencana(?:\s+ajar)?|modul(?:\s+ajar)?)(?:\s+kelas\s+[789][a-z]?)?\s*/i, '')
         .trim();
       const topic = cleanQuotedOrTrailingText(topicMatch?.[1] ?? fallback) || 'Descriptive Text in Daily Life';
       const clsMatch = trimmed.match(/kelas\s+([789][a-zA-Z])/i);
@@ -1156,27 +1308,102 @@ export function resolveCopilotIntent(params: {
         },
       };
     }
-    if (lower.includes('formulir') || lower.includes('form') || lower.includes('survei')) {
-      const titlePart = trimmed.replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|tambah|tambahkan)\s+(?:formulir|form|survei)\s*(?:baru\s*)?/i, '');
+    if (
+      lower.includes('formulir') ||
+      lower.includes('forms') ||
+      /\bform\b/i.test(lower) ||
+      lower.includes('survei') ||
+      lower.includes('lembar jawaban') ||
+      /\bljk\b/i.test(lower)
+    ) {
+      const isAnswerSheet =
+        /(?:tanpa\s+soal|hanya\s+kunci(?:\s+jawaban)?|kunci\s+jawaban(?:nya)?\s+saja|lembar\s+jawaban|\bljk\b)/i.test(
+          lower
+        );
+      const isQuizPrompt =
+        isAnswerSheet ||
+        /(?:asesmen|sumatif|formatif|ulangan|ujian|kuis|\bpts\b|\bpas\b|\bsts\b|\bsas\b|\buas\b|\buts\b|pembobotan|bobot\s+nilai|kunci\s+jawaban)/i.test(
+          lower
+        );
       const purpose: FormPurpose = lower.includes('pendaftaran')
         ? 'registration'
         : lower.includes('absen') || lower.includes('hadir')
           ? 'attendance'
           : lower.includes('umpan balik')
             ? 'feedback'
-            : lower.includes('survei')
-              ? 'survey'
-              : 'general';
+            : isQuizPrompt
+              ? 'quiz'
+              : lower.includes('survei')
+                ? 'survey'
+                : 'general';
+
+      const firstLineOrClause = strippedActionTrimmed
+        .split(/\r?\n/)[0]
+        .replace(
+          /^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|membikin|tambah|tambahkan|menambahkan|susun|susunkan|siapkan|menyiapkan)\s+(?:sebuah\s+)?(?:(?:formulir|forms?|survei|lembar\s+jawaban|\bljk\b)\s*)+(?:baru\s*)?(?:untuk\s+|tentang\s+|berjudul\s+)?/i,
+          ''
+        )
+        .replace(
+          /\s+(?:yang\s+(?:berisikan?|berisi|memuat|ada)|dengan\s+(?:opsi|pilihan|kunci|pembobotan|bobot)|tanpa\s+soal|hanya\s+kunci|pastikan\s+|kunci\s+jawaban\b|jumlah\s+soal\b|\d+\s*(?:soal|nomor|butir)\b).*$/i,
+          ''
+        );
+      const cleanedTitle = formatFormTitleText(firstLineOrClause);
+      const fallbackTitle =
+        purpose === 'quiz' ? 'Lembar Jawaban Asesmen Bahasa Inggris' : 'Formulir Kelas Bahasa Inggris';
+
+      if (purpose !== 'quiz' && !isAnswerSheet) {
+        return {
+          tool: 'create_form',
+          args: {
+            title: cleanedTitle || fallbackTitle,
+            purpose,
+          },
+        };
+      }
+
+      const targetClasses = parseTargetClassesFromText(trimmed);
+      const choiceCount = /(?:a\s*(?:-|sampai|s\.?d\.?|hingga)\s*e|5\s*pilihan|lima\s*pilihan|\bpilihan\s+e\b)/i.test(
+        lower
+      )
+        ? 5
+        : 4;
+      const allowedChoices = choiceCount === 5 ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'];
+      const keySectionMatch = trimmed.match(/(?:kunci(?:\s+jawaban)?(?:\s*[:=]|nya\s*:?))\s*([\s\S]+)$/i);
+      const parsedKeys =
+        keySectionMatch && /\b\d{1,3}\s*[.):=\-]\s*[A-Ea-e]\b/.test(keySectionMatch[1])
+          ? parseAnswerKeyText(keySectionMatch[1], allowedChoices)
+          : {};
+      const maxKeyNum = Object.keys(parsedKeys).reduce((max, k) => Math.max(max, Number(k) || 0), 0);
+      const countMatch = trimmed.match(/\b(\d{1,3})\s*(?:soal|nomor|butir|pertanyaan|pg|pilihan\s+ganda)\b/i);
+      const rawCount = countMatch ? Number(countMatch[1]) : maxKeyNum > 0 ? maxKeyNum : 40;
+      const questionCount = Math.min(100, Math.max(1, rawCount));
+      const totalPointsMatch = trimmed.match(/total\s*(?:nilai|skor|bobot|poin)\s*[:=]?\s*(\d{1,4})/i);
+      const totalPointsTarget = totalPointsMatch ? Math.min(1000, Math.max(10, Number(totalPointsMatch[1]))) : 100;
+      const includeStudentNameDropdown =
+        /(?:pilih(?:an)?\s+nama|memilih\s+nama|daftar\s+nama|opsi\s+awal.*nama|\b[789][a-z]01\b)/i.test(lower) ||
+        isAnswerSheet ||
+        targetClasses.length > 0;
+
       return {
         tool: 'create_form',
         args: {
-          title: cleanQuotedOrTrailingText(titlePart) || 'Formulir Kelas Bahasa Inggris',
-          purpose,
+          title: cleanedTitle || fallbackTitle,
+          purpose: 'quiz',
+          answerSheetMode: isAnswerSheet,
+          questionCount,
+          choiceCount,
+          totalPointsTarget,
+          targetClasses,
+          includeStudentNameDropdown,
+          answerKeys: Object.keys(parsedKeys).length > 0 ? parsedKeys : undefined,
         },
       };
     }
     if (lower.includes('kuis') || lower.includes('ujian') || lower.includes('soal')) {
-      const titlePart = trimmed.replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|tambah|tambahkan)\s+(?:draf\s+)?(?:kuis|ujian|soal)\s*(?:tentang\s+)?/i, '');
+      const titlePart = strippedActionTrimmed.replace(
+        /^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|tambah|tambahkan|susun|siapkan)\s+(?:draf\s+)?(?:kuis|ujian|soal)\s*(?:tentang\s+)?/i,
+        ''
+      );
       return {
         tool: 'create_assessment',
         args: {
@@ -1188,8 +1415,8 @@ export function resolveCopilotIntent(params: {
     if (lower.includes('nilai')) {
       const scoreMatch = trimmed.match(/(\d+(?:\.\d+)?)\s*$/);
       const score = scoreMatch ? Math.min(100, Math.max(0, Number(scoreMatch[1]))) : 85;
-      const middle = trimmed
-        .replace(/^(?:tolong\s+|coba\s+)?(?:input|catat|tambah|tambahkan|buat|beri)\s+nilai\s+/i, '')
+      const middle = strippedActionTrimmed
+        .replace(/^(?:input|catat|tambah|tambahkan|buat|beri)\s+nilai\s+/i, '')
         .replace(/\s+\d+(?:\.\d+)?\s*$/, '')
         .trim();
       const parts = middle.split(/\s+(?:untuk|tugas|kuis|:|-)\s+/i);
@@ -1203,7 +1430,10 @@ export function resolveCopilotIntent(params: {
       };
     }
     if (lower.includes('materi') || lower.includes('bahan ajar')) {
-      const titlePart = trimmed.replace(/^(?:tolong\s+|coba\s+)?(?:buat|buatkan|tambah|tambahkan|simpan)\s+(?:materi|bahan\s+ajar)\s*(?:berjudul\s+|tentang\s+)?/i, '');
+      const titlePart = strippedActionTrimmed.replace(
+        /^(?:buat|buatkan|membuat|bikin|tambah|tambahkan|simpan|susun)\s+(?:materi|bahan\s+ajar)\s*(?:berjudul\s+|tentang\s+)?/i,
+        ''
+      );
       return {
         tool: 'create_material',
         args: {
@@ -1302,6 +1532,63 @@ export function resolveCopilotIntent(params: {
         args: {
           query: cleanQuotedOrTrailingText(qMatch?.[1] ?? ''),
           className: clsMatch?.[1]?.toUpperCase() ?? '8B',
+        },
+      };
+    }
+    if (
+      lower.includes('formulir') ||
+      lower.includes('forms') ||
+      /\bform\b/i.test(lower) ||
+      lower.includes('lembar jawaban') ||
+      /\bljk\b/i.test(lower)
+    ) {
+      const colonIdx = strippedActionTrimmed.indexOf(':');
+      const afterColon = colonIdx >= 0 ? strippedActionTrimmed.slice(colonIdx + 1).trim() : '';
+      const keySrcMatch = strippedActionTrimmed.match(/kunci(?:\s+jawaban)?(?:\s*[:=]|nya\s*:?)\s*([\s\S]+)$/i);
+      const keyRaw = afterColon || keySrcMatch?.[1] || '';
+      const parsedKeys = keyRaw ? parseAnswerKeyText(keyRaw) : {};
+      const hasAnswerKeys = Object.keys(parsedKeys).length > 0;
+
+      const countMatch = strippedActionTrimmed.match(/(?:menjadi|jadi|ke|=)\s*(\d{1,3})(?:\s*(?:soal|nomor|butir))?\b/i);
+      const explicitSoalMatch = strippedActionTrimmed.match(/\b(\d{1,3})\s*(?:soal|nomor|butir)\b/i);
+      const hasQuestionResize =
+        (lower.includes('jumlah soal') || lower.includes('jumlah nomor') || /\bsoal\b/i.test(lower)) &&
+        Boolean(countMatch || explicitSoalMatch);
+      const questionCount = hasQuestionResize
+        ? Math.min(100, Math.max(1, Number((countMatch ?? explicitSoalMatch)![1])))
+        : undefined;
+
+      const syncStudentRoster = /(?:sinkron|perbarui|muat|isi).*(?:nama|daftar\s+siswa|siswa)/i.test(lower);
+      const targetClasses = parseTargetClassesFromText(trimmed);
+
+      const titlePairMatch =
+        !hasAnswerKeys && !hasQuestionResize && !syncStudentRoster
+          ? strippedActionTrimmed.match(
+              /(?:judul\s+)?(?:formulir|forms?|lembar\s+jawaban)\s+(.+?)\s+(?:menjadi|jadi)\s+(.+)$/i
+            )
+          : null;
+
+      let rawQuery = '';
+      if (titlePairMatch) {
+        rawQuery = titlePairMatch[1];
+      } else {
+        const beforeColon = colonIdx >= 0 ? strippedActionTrimmed.slice(0, colonIdx) : strippedActionTrimmed;
+        const formSliceMatch = beforeColon.match(/(?:formulir|forms?|lembar\s+jawaban|\bljk\b)\s+([\s\S]+)$/i);
+        rawQuery = (formSliceMatch?.[1] ?? '')
+          .replace(/\s+(?:menjadi|jadi|ke)\s+[\s\S]*$/i, '')
+          .replace(/\s+kelas\s+[789][\s\S]*$/i, '')
+          .replace(/^(?:jumlah\s+soal|kunci\s+jawaban|daftar\s+nama(?:\s+siswa)?|untuk)\s+/i, '');
+      }
+
+      return {
+        tool: 'update_form',
+        args: {
+          query: cleanQuotedOrTrailingText(rawQuery),
+          ...(titlePairMatch ? { title: cleanQuotedOrTrailingText(titlePairMatch[2]) } : {}),
+          ...(questionCount !== undefined ? { questionCount } : {}),
+          ...(hasAnswerKeys ? { answerKeys: parsedKeys } : {}),
+          ...(syncStudentRoster ? { syncStudentRoster: true } : {}),
+          ...(targetClasses.length > 0 ? { targetClasses } : {}),
         },
       };
     }
@@ -2045,6 +2332,105 @@ export async function executeTier0Tool(params: {
   }
 }
 
+async function buildStudentDropdownOptions(
+  store: WorkspaceStore,
+  workspaceId: string,
+  targetClasses: string[]
+): Promise<{
+  options: string[];
+  populatedClasses: string[];
+  placeholderClasses: string[];
+  realStudentCount: number;
+}> {
+  const allClasses = await store.listActiveClasses(workspaceId);
+  const normalizeCode = (raw: string) => raw.replace(/^kelas\s+/i, '').trim().toUpperCase();
+  const options: string[] = [];
+  const populatedClasses: string[] = [];
+  const placeholderClasses: string[] = [];
+  let realStudentCount = 0;
+
+  if (targetClasses.length > 0) {
+    for (const clsCode of targetClasses) {
+      const code = normalizeCode(clsCode);
+      const clsMatch = allClasses.find((c) => normalizeCode(c.name) === code);
+      if (clsMatch) {
+        const roster = (await store.listClassRoster(workspaceId, clsMatch.id))
+          .filter((r) => !r.student.deletedAt && r.enrollment.status === 'active')
+          .sort((a, b) => a.student.fullName.localeCompare(b.student.fullName, 'id'));
+        if (roster.length > 0) {
+          populatedClasses.push(code);
+          roster.forEach((entry, idx) => {
+            const serial = `${code}${String(idx + 1).padStart(2, '0')}`;
+            options.push(`${serial} ${entry.student.fullName.trim().toUpperCase()}`);
+          });
+          realStudentCount += roster.length;
+          continue;
+        }
+      }
+      placeholderClasses.push(code);
+      options.push(`${code}01 NAMA PANJANG`);
+      options.push(`${code}02 NAMA PANJANG`);
+    }
+    return {
+      options: options.slice(0, 500),
+      populatedClasses,
+      placeholderClasses,
+      realStudentCount,
+    };
+  }
+
+  const sortedClasses = [...allClasses].sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  for (const cls of sortedClasses) {
+    const code = normalizeCode(cls.name);
+    const roster = (await store.listClassRoster(workspaceId, cls.id))
+      .filter((r) => !r.student.deletedAt && r.enrollment.status === 'active')
+      .sort((a, b) => a.student.fullName.localeCompare(b.student.fullName, 'id'));
+    if (roster.length > 0) {
+      populatedClasses.push(code);
+      roster.forEach((entry, idx) => {
+        const serial = `${code}${String(idx + 1).padStart(2, '0')}`;
+        options.push(`${serial} ${entry.student.fullName.trim().toUpperCase()}`);
+      });
+      realStudentCount += roster.length;
+    }
+  }
+
+  if (options.length === 0) {
+    placeholderClasses.push('8A');
+    options.push('8A01 NAMA PANJANG');
+    options.push('8A02 NAMA PANJANG');
+  }
+
+  return {
+    options: options.slice(0, 500),
+    populatedClasses,
+    placeholderClasses,
+    realStudentCount,
+  };
+}
+
+function normalizeAnswerKeyMap(rawKeys: unknown): Map<number, string> {
+  const keyMap = new Map<number, string>();
+  if (typeof rawKeys === 'string') {
+    const parsed = parseAnswerKeyText(rawKeys);
+    for (const [k, v] of Object.entries(parsed)) {
+      const idx = Number(k);
+      if (Number.isInteger(idx) && idx > 0 && v) keyMap.set(idx, v);
+    }
+    return keyMap;
+  }
+  if (rawKeys && typeof rawKeys === 'object') {
+    for (const [k, v] of Object.entries(rawKeys as Record<string, unknown>)) {
+      const idx = Number(k);
+      const val = String(v ?? '').trim().toUpperCase();
+      if (Number.isInteger(idx) && idx > 0 && val) {
+        keyMap.set(idx, val);
+      }
+    }
+  }
+  return keyMap;
+}
+
 export async function executeTier1Tool(params: {
   store: WorkspaceStore;
   cache?: AdapterRegistry['cache'];
@@ -2486,7 +2872,146 @@ export async function executeTier1Tool(params: {
 
   if (toolName === 'create_form') {
     const title = String(args.title ?? 'Formulir Kelas Bahasa Inggris').trim();
-    const purpose = (typeof args.purpose === 'string' ? args.purpose : 'general') as FormPurpose;
+    const isQuizSheet = args.purpose === 'quiz' || args.answerSheetMode === true;
+    const purpose = (isQuizSheet
+      ? 'quiz'
+      : typeof args.purpose === 'string'
+        ? args.purpose
+        : 'general') as FormPurpose;
+
+    if (isQuizSheet) {
+      const rawCount = typeof args.questionCount === 'number' && Number.isFinite(args.questionCount)
+        ? Math.floor(args.questionCount)
+        : 40;
+      const questionCount = Math.min(100, Math.max(1, rawCount));
+      const choiceCount = args.choiceCount === 5 ? 5 : 4;
+      const choiceLetters = choiceCount === 5 ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'];
+      const totalPointsTarget =
+        typeof args.totalPointsTarget === 'number' && Number.isFinite(args.totalPointsTarget)
+          ? Math.min(1000, Math.max(10, args.totalPointsTarget))
+          : 100;
+      const includeStudentNameDropdown = args.includeStudentNameDropdown !== false;
+      const targetClasses = Array.isArray(args.targetClasses)
+        ? args.targetClasses.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
+        : [];
+      const keyMap = normalizeAnswerKeyMap(args.answerKeys);
+
+      const rosterInfo = includeStudentNameDropdown
+        ? await buildStudentDropdownOptions(store, workspaceId, targetClasses)
+        : { options: [] as string[], populatedClasses: [] as string[], placeholderClasses: [] as string[], realStudentCount: 0 };
+
+      const weights = distributeQuestionPoints(questionCount, totalPointsTarget);
+      const uniqueWeights = Array.from(new Set(weights));
+      const weightSummary =
+        uniqueWeights.length === 1
+          ? `${uniqueWeights[0]} poin per soal`
+          : `${Math.min(...weights)}-${Math.max(...weights)} poin/soal (total persis ${totalPointsTarget})`;
+
+      const fields: FormField[] = [
+        {
+          id: 'sec_identitas',
+          label: 'Identitas Peserta',
+          description: 'Pilih nama lengkap beserta kode kelas Anda sebelum mengisi lembar jawaban.',
+          type: 'section',
+          required: false,
+        },
+      ];
+
+      if (includeStudentNameDropdown) {
+        fields.push({
+          id: 'f_nama_siswa',
+          label: 'Pilih Nama Lengkap (Kode Kelas & Absen)',
+          description: 'Contoh format: 8E01 NAMA PANJANG.',
+          type: 'dropdown',
+          required: true,
+          options: rosterInfo.options,
+        });
+      }
+
+      fields.push({
+        id: 'sec_jawaban',
+        label: 'Lembar Jawaban Pilihan Ganda',
+        description: `Lembar jawaban khusus nomor soal (tanpa teks soal). Total ${questionCount} nomor dengan bobot total ${totalPointsTarget} poin (${weightSummary}).`,
+        type: 'section',
+        required: false,
+      });
+
+      let filledKeysCount = 0;
+      for (let i = 1; i <= questionCount; i++) {
+        const keyChoice = keyMap.get(i);
+        const validKey = keyChoice && choiceLetters.includes(keyChoice) ? keyChoice : undefined;
+        if (validKey) filledKeysCount += 1;
+        fields.push({
+          id: `q_${i}`,
+          label: `Nomor ${i}`,
+          type: 'radio',
+          required: true,
+          options: [...choiceLetters],
+          points: weights[i - 1],
+          ...(validKey ? { answerKey: validKey } : {}),
+        });
+      }
+
+      const created = await store.createForm({
+        workspaceId,
+        folderId: typeof args.folderId === 'string' ? args.folderId : null,
+        title,
+        purpose: 'quiz',
+        status: 'draft',
+        maxSubmissions: null,
+        schemaJson: {
+          description: `Lembar Jawaban ${title} untuk SMP Negeri 4 Kota Serang (${questionCount} nomor, total bobot ${totalPointsTarget} poin).`,
+          confirmationMessage: 'Terima kasih, lembar jawaban asesmen Anda sudah tercatat.',
+          requireParentalConsent: false,
+          isQuiz: true,
+          totalPointsTarget,
+          showScoreAfterSubmit: false,
+          fields,
+        },
+      });
+
+      const snap = await store.createAiMutationSnapshot({
+        workspaceId,
+        targetTable: 'forms',
+        targetId: created.id,
+        operation: 'soft_delete',
+        beforeState: { createdByAi: true, title: created.title },
+      });
+      await logMutationAudit('AI_FORM_CREATED', 'form', created.id, {
+        title: created.title,
+        purpose: 'quiz',
+        questionCount,
+        totalPointsTarget,
+      });
+
+      const classDetail =
+        rosterInfo.populatedClasses.length > 0 && rosterInfo.placeholderClasses.length > 0
+          ? `${rosterInfo.realStudentCount} siswa dari kelas ${rosterInfo.populatedClasses.join(', ')}, ditambah contoh format (8X01 NAMA PANJANG) untuk kelas ${rosterInfo.placeholderClasses.join(', ')} yang datanya belum diisi di menu Siswa & Kelas`
+          : rosterInfo.populatedClasses.length > 0
+            ? `${rosterInfo.realStudentCount} siswa aktif dari kelas ${rosterInfo.populatedClasses.join(', ')}`
+            : `contoh daftar nama (${rosterInfo.options.slice(0, 2).join(', ')}) karena daftar siswa kelas ${rosterInfo.placeholderClasses.join(', ') || 'terkait'} belum terdaftar di Siswa & Kelas`;
+
+      const keyDetail =
+        filledKeysCount > 0
+          ? `${filledKeysCount} dari ${questionCount} kunci jawaban sudah terisi.`
+          : `Kunci jawaban masih kosong (0/${questionCount}) agar bisa Ibu lengkapi lewat Formulir Siswa atau perintah "Isi kunci jawaban formulir ${created.title}: 1.A 2.B ...".`;
+
+      return {
+        ok: true,
+        reply: sanitizeCopilotMarkdown(
+          `Draf lembar jawaban "${created.title}" berhasil dibuat di menu Formulir Siswa.\n\n` +
+            `- Pilihan nama awal: ${classDetail}.\n` +
+            `- Susunan lembar jawaban: ${questionCount} nomor pilihan (${choiceLetters[0]}-${choiceLetters[choiceLetters.length - 1]}) tanpa teks soal, dengan pembobotan ${weightSummary} (total persis ${totalPointsTarget} poin).\n` +
+            `- Kunci jawaban: ${keyDetail}\n\n` +
+            'Ibu juga bisa langsung menulis perintah lanjutan seperti mengubah jumlah soal atau menyuntingnya di menu Formulir Siswa.'
+        ),
+        actionRoute: '/teacher/forms',
+        mutatedModule: 'forms',
+        mutationSnapshot: snap,
+        data: { form: created },
+      };
+    }
+
     const created = await store.createForm({
       workspaceId,
       folderId: typeof args.folderId === 'string' ? args.folderId : null,
@@ -2498,6 +3023,8 @@ export async function executeTier1Tool(params: {
         description: `Formulir ${title} untuk SMP Negeri 4 Kota Serang.`,
         confirmationMessage: 'Terima kasih, isian formulir Anda sudah tercatat.',
         requireParentalConsent: purpose === 'registration',
+        isQuiz: false,
+        showScoreAfterSubmit: false,
         fields: [
           { id: 'f_nama', label: 'Nama Lengkap', type: 'short_text', required: true },
           { id: 'f_kelas', label: 'Kelas', type: 'dropdown', required: true, options: ['7A', '8A', '8B', '9A'] },
@@ -2543,13 +3070,134 @@ export async function executeTier1Tool(params: {
       targetTable: 'forms',
       targetId: target.id,
       operation: 'update',
-      beforeState: { title: target.title },
+      beforeState: {
+        title: target.title,
+        purpose: target.purpose,
+        schemaJson: target.schemaJson,
+      },
     });
+
     const nextTitle = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : target.title;
-    const updated = await store.updateForm(workspaceId, target.id, { title: nextTitle });
+    let nextPurpose: FormPurpose = target.purpose;
+    const nextSchema: FormSchemaDef = {
+      ...target.schemaJson,
+      fields: target.schemaJson.fields.map((f) => ({
+        ...f,
+        options: f.options ? [...f.options] : undefined,
+        visibleWhen: f.visibleWhen ? { ...f.visibleWhen } : f.visibleWhen,
+      })),
+    };
+
+    const isQuestionField = (f: FormField) =>
+      f.type !== 'section' &&
+      (f.id.startsWith('q_') || typeof f.points === 'number' || /^Nomor\s+\d+/i.test(f.label));
+
+    const summaryNotes: string[] = [];
+    if (nextTitle !== target.title) {
+      summaryNotes.push(`judul diubah menjadi "${nextTitle}"`);
+    }
+
+    const totalPointsTarget =
+      typeof args.totalPointsTarget === 'number' && Number.isFinite(args.totalPointsTarget)
+        ? Math.min(1000, Math.max(10, args.totalPointsTarget))
+        : nextSchema.totalPointsTarget ?? 100;
+
+    if (typeof args.questionCount === 'number' && Number.isFinite(args.questionCount)) {
+      const newCount = Math.min(100, Math.max(1, Math.floor(args.questionCount)));
+      const headerFields = nextSchema.fields.filter((f) => !isQuestionField(f));
+      const existingQuestions = nextSchema.fields.filter(isQuestionField);
+      const templateOpts = existingQuestions[0]?.options && existingQuestions[0].options.length > 0
+        ? existingQuestions[0].options
+        : ['A', 'B', 'C', 'D'];
+      const weights = distributeQuestionPoints(newCount, totalPointsTarget);
+      const rebuiltQuestions: FormField[] = [];
+
+      for (let i = 1; i <= newCount; i++) {
+        const prev = existingQuestions[i - 1];
+        rebuiltQuestions.push({
+          id: prev?.id ?? `q_${i}`,
+          label: prev?.label ?? `Nomor ${i}`,
+          description: prev?.description,
+          type: prev?.type === 'section' ? 'radio' : prev?.type ?? 'radio',
+          required: prev?.required ?? true,
+          options: prev?.options ? [...prev.options] : [...templateOpts],
+          points: weights[i - 1],
+          ...(prev?.answerKey !== undefined ? { answerKey: prev.answerKey } : {}),
+        });
+      }
+
+      nextSchema.fields = [...headerFields, ...rebuiltQuestions];
+      nextSchema.isQuiz = true;
+      nextSchema.totalPointsTarget = totalPointsTarget;
+      nextPurpose = 'quiz';
+      summaryNotes.push(
+        `jumlah soal diatur menjadi ${newCount} nomor dengan total bobot persis ${totalPointsTarget} poin`
+      );
+    }
+
+    const keyMap = normalizeAnswerKeyMap(args.answerKeys);
+    if (keyMap.size > 0) {
+      const scoredFields = nextSchema.fields.filter((f) => f.type !== 'section' && isQuestionField(f));
+      const fallbackTargets = scoredFields.length > 0 ? scoredFields : nextSchema.fields.filter((f) => f.type !== 'section');
+      const weightsNeeded = fallbackTargets.some((f) => typeof f.points !== 'number' || f.points <= 0);
+      const fallbackWeights = weightsNeeded ? distributeQuestionPoints(fallbackTargets.length, totalPointsTarget) : [];
+      let appliedKeys = 0;
+
+      fallbackTargets.forEach((field, idx) => {
+        const byOrder = keyMap.get(idx + 1);
+        const numMatch = field.id.match(/^q_(\d+)$/) ?? field.label.match(/(\d+)/);
+        const byNum = numMatch ? keyMap.get(Number(numMatch[1])) : undefined;
+        const resolvedKey = byNum ?? byOrder;
+        if (resolvedKey) {
+          field.answerKey = resolvedKey;
+          appliedKeys += 1;
+        }
+        if (weightsNeeded && fallbackWeights[idx] !== undefined) {
+          field.points = fallbackWeights[idx];
+        }
+      });
+
+      nextSchema.isQuiz = true;
+      nextSchema.totalPointsTarget = totalPointsTarget;
+      nextPurpose = 'quiz';
+      summaryNotes.push(`${appliedKeys} kunci jawaban diterapkan ke formulir`);
+    }
+
+    if (args.syncStudentRoster === true) {
+      const targetClasses = Array.isArray(args.targetClasses)
+        ? args.targetClasses.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
+        : [];
+      const rosterInfo = await buildStudentDropdownOptions(store, workspaceId, targetClasses);
+      const nameField = nextSchema.fields.find(
+        (f) => f.id === 'f_nama_siswa' || (f.type === 'dropdown' && /nama/i.test(f.label))
+      );
+      if (nameField) {
+        nameField.options = rosterInfo.options;
+      } else {
+        nextSchema.fields.unshift({
+          id: 'f_nama_siswa',
+          label: 'Pilih Nama Lengkap (Kode Kelas & Absen)',
+          type: 'dropdown',
+          required: true,
+          options: rosterInfo.options,
+        });
+      }
+      summaryNotes.push(`daftar pilihan nama diperbarui (${rosterInfo.options.length} entri)`);
+    }
+
+    const updated = await store.updateForm(workspaceId, target.id, {
+      title: nextTitle,
+      purpose: nextPurpose,
+      schemaJson: nextSchema,
+    });
+    await logMutationAudit('AI_FORM_UPDATED', 'form', target.id, {
+      title: updated?.title ?? nextTitle,
+      notes: summaryNotes,
+    });
+    const detailText = summaryNotes.length > 0 ? ` (${summaryNotes.join('; ')})` : '';
     return {
       ok: true,
-      reply: sanitizeCopilotMarkdown(`Formulir diperbarui menjadi "${updated?.title ?? nextTitle}".`),
+      reply: sanitizeCopilotMarkdown(`Formulir "${updated?.title ?? nextTitle}" berhasil diperbarui${detailText}.`),
       actionRoute: '/teacher/forms',
       mutatedModule: 'forms',
       mutationSnapshot: snap,
@@ -4624,8 +5272,14 @@ export async function undoCopilotMutation(params: {
   if (targetTable === 'forms') {
     if (createdByAi) {
       await store.softDeleteForm({ workspaceId, formId: targetId, deletedBy: actorId, purgeAt });
-    } else if (typeof beforeState.title === 'string') {
-      await store.updateForm(workspaceId, targetId, { title: beforeState.title });
+    } else {
+      await store.updateForm(workspaceId, targetId, {
+        ...(typeof beforeState.title === 'string' ? { title: beforeState.title } : {}),
+        ...(typeof beforeState.purpose === 'string' ? { purpose: beforeState.purpose as FormPurpose } : {}),
+        ...(beforeState.schemaJson && typeof beforeState.schemaJson === 'object'
+          ? { schemaJson: beforeState.schemaJson as FormSchemaDef }
+          : {}),
+      });
     }
     return;
   }
