@@ -13,11 +13,11 @@ const DEFAULT_OCR_MODELS: Record<ByokProviderName, string> = {
   openai: 'gpt-4o-mini',
   openrouter: 'openrouter/free',
   anthropic: 'claude-3-5-haiku-latest',
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-2.5-flash-lite',
   local: 'llama3.1',
 };
 
-const GEMINI_MULTIMODAL_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'];
+const GEMINI_MULTIMODAL_FALLBACKS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3-flash-preview'];
 
 async function postGeminiMultimodalWithDiscovery(params: {
   apiKey: string;

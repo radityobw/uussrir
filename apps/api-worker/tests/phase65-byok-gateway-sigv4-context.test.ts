@@ -303,7 +303,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
             { status: 200 }
           );
         }
-        if (url.includes('/gemini-2.5-flash:generateContent')) {
+        if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
           return new Response('Model not found', { status: 404 });
         }
         if (url.includes('/gemini-3.8-flash:generateContent')) {
@@ -353,7 +353,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
       clearCachedGeminiModels();
     }
 
-    // Gemini 503 on default model automatically fails over to next healthy Flash model
+    // Gemini 503 on default fast-lite model automatically fails over to next healthy Flash model
     clearCachedGeminiModels();
     try {
       const gemini503Probe = await testByokProviderConnection({
@@ -361,21 +361,21 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
         apiKey: 'AIzaBusyFailover503',
         fetchImpl: async (input) => {
           const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-          if (url.includes('/gemini-2.5-flash:generateContent')) {
+          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
             return new Response('Model overloaded', { status: 503 });
           }
           if (url.endsWith('/v1beta/models')) {
             return new Response(
               JSON.stringify({
                 models: [
-                  { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
                   { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+                  { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
                 ],
               }),
               { status: 200 }
             );
           }
-          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
+          if (url.includes('/gemini-2.5-flash:generateContent')) {
             return new Response(
               JSON.stringify({
                 candidates: [{ content: { parts: [{ text: 'OK' }] } }],
@@ -387,7 +387,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
         },
       });
       expect(gemini503Probe.reachable).toBe(true);
-      expect(gemini503Probe.model).toBe('gemini-2.5-flash-lite');
+      expect(gemini503Probe.model).toBe('gemini-2.5-flash');
     } finally {
       clearCachedGeminiModels();
     }
@@ -423,7 +423,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
         apiKey: 'AIzaTimeoutFailover1',
         fetchImpl: async (input) => {
           const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-          if (url.includes('/gemini-2.5-flash:generateContent')) {
+          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
             const abortErr = new Error('The operation was aborted due to timeout');
             abortErr.name = 'AbortError';
             throw abortErr;
@@ -432,14 +432,14 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
             return new Response(
               JSON.stringify({
                 models: [
-                  { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
                   { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+                  { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
                 ],
               }),
               { status: 200 }
             );
           }
-          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
+          if (url.includes('/gemini-2.5-flash:generateContent')) {
             return new Response(
               JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
               { status: 200 }
@@ -449,7 +449,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
         },
       });
       expect(geminiTimeoutProbe.reachable).toBe(true);
-      expect(geminiTimeoutProbe.model).toBe('gemini-2.5-flash-lite');
+      expect(geminiTimeoutProbe.model).toBe('gemini-2.5-flash');
     } finally {
       clearCachedGeminiModels();
     }
@@ -461,7 +461,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
         apiKey: 'AIzaEmptyPartsFailover2',
         fetchImpl: async (input) => {
           const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-          if (url.includes('/gemini-2.5-flash:generateContent')) {
+          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
             return new Response(
               JSON.stringify({ candidates: [{ content: { parts: [] } }] }),
               { status: 200 }
@@ -471,13 +471,13 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
             return new Response(
               JSON.stringify({
                 models: [
-                  { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+                  { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
                 ],
               }),
               { status: 200 }
             );
           }
-          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
+          if (url.includes('/gemini-2.5-flash:generateContent')) {
             return new Response(
               JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
               { status: 200 }
@@ -487,7 +487,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
         },
       });
       expect(geminiEmptyProbe.reachable).toBe(true);
-      expect(geminiEmptyProbe.model).toBe('gemini-2.5-flash-lite');
+      expect(geminiEmptyProbe.model).toBe('gemini-2.5-flash');
     } finally {
       clearCachedGeminiModels();
     }
@@ -693,13 +693,20 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
     expect(saveGemini.status).toBe(201);
 
     const capturedOpenRouterPrompts: string[] = [];
+    const capturedOpenRouterBodies: Array<{ provider?: { sort?: string } }> = [];
+    let geminiCallsCount = 0;
     const mockedFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('generativelanguage.googleapis.com')) {
+        geminiCallsCount += 1;
         return new Response('Gemini overloaded', { status: 503 });
       }
       if (url.includes('openrouter.ai/api/v1/chat/completions')) {
-        const body = JSON.parse(String(init?.body)) as { messages?: Array<{ role: string; content: string }> };
+        const body = JSON.parse(String(init?.body)) as {
+          provider?: { sort?: string };
+          messages?: Array<{ role: string; content: string }>;
+        };
+        capturedOpenRouterBodies.push(body);
         capturedOpenRouterPrompts.push((body.messages ?? []).map((m) => m.content).join('\n'));
         return new Response(
           JSON.stringify({
@@ -707,7 +714,7 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
             choices: [
               {
                 message: {
-                  content: 'Halo Ibu Uus! Kabar baik Bu, hari ini mau menyiapkan materi Bahasa Inggris kelas berapa?',
+                  content: 'Halo Ibu Uus! Untuk kelas 8, "since" dipakai untuk titik waktu mulai, sedangkan "for" untuk durasi.',
                 },
               },
             ],
@@ -721,10 +728,28 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
 
     vi.stubGlobal('fetch', mockedFetch);
     try {
-      const chatRes = await app.request('/api/v1/ai/chat', {
+      // 1. Pure greeting bypasses external cloud API calls cleanly (<0.3s instant reply)
+      const instantGreetingRes = await app.request('/api/v1/ai/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: ownerCookie },
         body: JSON.stringify({ message: 'halo' }),
+      });
+      expect(instantGreetingRes.status).toBe(200);
+      const instantGreetingJson = (await instantGreetingRes.json()) as {
+        toolName: string;
+        providerUsed: string;
+        reply: string;
+      };
+      expect(instantGreetingJson.toolName).toBe('general_chat');
+      expect(instantGreetingJson.providerUsed).toBe('standar_sekolah');
+      expect(instantGreetingJson.reply).toContain('Halo Ibu Uus!');
+      expect(mockedFetch).toHaveBeenCalledTimes(0);
+
+      // 2. Substantive teaching question uses OpenRouter latency sort & fails over from busy Gemini
+      const chatRes = await app.request('/api/v1/ai/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: ownerCookie },
+        body: JSON.stringify({ message: 'Bantu jelaskan perbedaan since dan for untuk kelas 8' }),
       });
       expect(chatRes.status).toBe(200);
       const chatJson = (await chatRes.json()) as {
@@ -736,9 +761,22 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
       expect(chatJson.toolName).toBe('general_chat');
       expect(chatJson.providerUsed).toBe('openrouter');
       expect(chatJson.providerModel).toBe('google/gemma-3-27b-it:free');
-      expect(chatJson.reply).toContain('Halo Ibu Uus!');
-      expect(capturedOpenRouterPrompts.length).toBe(1);
+      expect(chatJson.reply).toContain('since');
+      expect(capturedOpenRouterBodies[0]?.provider).toEqual({ sort: 'latency' });
       expect(capturedOpenRouterPrompts[0]).not.toContain('ditemukan 0 materi aktif');
+
+      // 3. Second substantive chat hits persisted healthy OpenRouter directly on call #1 without touching broken Gemini
+      geminiCallsCount = 0;
+      const followUpRes = await app.request('/api/v1/ai/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: ownerCookie },
+        body: JSON.stringify({ message: 'Berikan 2 contoh kalimatnya ya' }),
+      });
+      expect(followUpRes.status).toBe(200);
+      const followUpJson = (await followUpRes.json()) as { providerUsed: string; providerModel?: string };
+      expect(followUpJson.providerUsed).toBe('openrouter');
+      expect(followUpJson.providerModel).toBe('google/gemma-3-27b-it:free');
+      expect(geminiCallsCount).toBe(0);
     } finally {
       vi.unstubAllGlobals();
     }

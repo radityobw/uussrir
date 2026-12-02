@@ -26,13 +26,13 @@ const DEFAULT_PROVIDER_MODELS: Record<ByokProviderName, string> = {
   openai: 'gpt-4o-mini',
   openrouter: 'openrouter/free',
   anthropic: 'claude-3-5-haiku-latest',
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-2.5-flash-lite',
   local: 'llama3.1',
 };
 
 const GEMINI_DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 const GEMINI_MODEL_CACHE_TTL_MS = 60 * 60 * 1000;
-const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'];
+const GEMINI_FALLBACK_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3-flash-preview'];
 const GEMINI_RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
 const OPENROUTER_RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
 const GEMINI_EXCLUDED_MODEL_RE =
@@ -122,9 +122,9 @@ function scoreGeminiModelSlug(slug: string): number {
   let score = major * 100 + minor * 10;
 
   if (/flash-lite/i.test(slug)) {
-    score += 45;
+    score += 60;
   } else if (/flash/i.test(slug)) {
-    score += 50;
+    score += 45;
   } else if (/pro/i.test(slug)) {
     score += 20;
   }
@@ -252,6 +252,8 @@ export async function callByokCopilotText(
     userMessage: string;
     history?: ByokCopilotMessage[];
     maxTokens?: number;
+    preferredModel?: string;
+    maxRetries?: number;
   }
 ): Promise<{
   text: string;
@@ -307,7 +309,11 @@ export async function callByokCopilotText(
   } else if (params.provider === 'gemini') {
     const baseRoot = (params.baseUrl?.trim() || GEMINI_DEFAULT_BASE_URL).replace(/\/+$/, '');
     const explicitModel = params.model?.trim();
-    const initialModel = explicitModel || getCachedGeminiModel(baseRoot, params.apiKey) || DEFAULT_PROVIDER_MODELS.gemini;
+    const initialModel =
+      explicitModel ||
+      getCachedGeminiModel(baseRoot, params.apiKey) ||
+      params.preferredModel?.trim() ||
+      DEFAULT_PROVIDER_MODELS.gemini;
     const effectiveMaxOutputTokens = Math.max(maxTokens, 512);
     const contents = [
       ...history.map((m) => ({
@@ -381,7 +387,7 @@ export async function callByokCopilotText(
       });
       const fallbackCandidates = Array.from(new Set([...discovered, ...GEMINI_FALLBACK_MODELS]))
         .filter((m) => m !== initialModel)
-        .slice(0, 4);
+        .slice(0, Math.min(4, Math.max(1, params.maxRetries ?? 3)));
 
       let lastHttpStatus: number | null = initialRes && !initialRes.ok ? initialRes.status : null;
       let lastErrorCode = lastHttpStatus
@@ -488,7 +494,7 @@ export async function callByokCopilotText(
     const canRetryOpenRouter =
       params.provider === 'openrouter' &&
       (resolvedModel === 'openrouter/free' || resolvedModel.endsWith(':free'));
-    const maxAttempts = canRetryOpenRouter ? 3 : 1;
+    const maxAttempts = canRetryOpenRouter ? Math.min(3, Math.max(1, params.maxRetries ?? 2)) : 1;
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       let res: Response;
@@ -503,6 +509,7 @@ export async function callByokCopilotText(
               model: resolvedModel,
               max_tokens: effectiveMaxTokens,
               temperature: 0.35,
+              ...(params.provider === 'openrouter' ? { provider: { sort: 'latency' } } : {}),
               messages,
             }),
           },
@@ -602,6 +609,7 @@ export async function testByokProviderConnection(
       model: params.model,
       timeoutMs: params.timeoutMs ?? 9000,
       maxTokens: 128,
+      maxRetries: 3,
       systemPrompt: 'Respond with one word: OK',
       userMessage: 'OK',
     });

@@ -588,6 +588,14 @@ function buildStarterRpmContent(params: {
 /**
  * Resolves explicit tool calls or natural-language Indonesian commands across all 12 modules.
  */
+export function isPureConversationalGreeting(message: string): boolean {
+  const clean = message.trim().toLowerCase().replace(/[!?.,]+$/g, '').trim();
+  if (!clean || clean.length > 36) return false;
+  return /^(?:halo|hallo|hai|hi|hello|assalamualaikum|selamat\s+(?:pagi|siang|sore|malam)|pagi|siang|sore|malam|permisi|apa\s+kabar|terima\s+kasih|makasih|makasi|thanks|thank\s+you|oke|ok|baik|sip|siap|mantap|noted)(?:\s+(?:bu|ibu|asisten|admin))?$/i.test(
+    clean
+  );
+}
+
 export function resolveCopilotIntent(params: {
   message: string;
   requestedTool?: string;

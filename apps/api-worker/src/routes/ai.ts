@@ -32,6 +32,7 @@ import {
   executeTier1Tool,
   executeTier2Tool,
   formatStyleAndEffortReply,
+  isPureConversationalGreeting,
   listAiChatSessions,
   prepareTier2Workflow,
   resolveCopilotIntent,
@@ -52,6 +53,18 @@ import {
 } from '../ai/byok-provider.js';
 import type { WorkspaceStore } from '../store/types.js';
 import { problemJson, requireOwnerRole, requireSession } from './http.js';
+
+interface LastHealthyAiEntry {
+  providerId: string;
+  provider: string;
+  model: string;
+}
+
+const LAST_HEALTHY_AI_TTL_SEC = 24 * 60 * 60;
+
+function lastHealthyAiKey(workspaceId: string): string {
+  return `ai:last_healthy:${workspaceId}`;
+}
 
 export function registerAiRoutes(
   app: Hono,
@@ -332,16 +345,35 @@ export function registerAiRoutes(
     let providerModel: string | undefined;
     let providerFallbackNotice: string | undefined;
 
-    const activeProviders = !parsed.data.requestedTool
-      ? await resolveActiveByokProviders(
-          deps.store,
-          deps.adapters,
-          auth.user.workspaceId,
-          deps.env.ENCRYPTION_MASTER_KEY
-        )
-      : [];
+    const isInstantGreeting =
+      tier0.toolName === 'general_chat' &&
+      isPureConversationalGreeting(parsed.data.message) &&
+      attachments.length === 0 &&
+      (parsed.data.contextSources ?? []).length === 0 &&
+      !parsed.data.requestedTool;
 
-    if (activeProviders.length > 0) {
+    const rawActiveProviders =
+      !parsed.data.requestedTool && !isInstantGreeting
+        ? await resolveActiveByokProviders(
+            deps.store,
+            deps.adapters,
+            auth.user.workspaceId,
+            deps.env.ENCRYPTION_MASTER_KEY
+          )
+        : [];
+
+    if (rawActiveProviders.length > 0) {
+      const lastHealthy = await deps.adapters.cache.get<LastHealthyAiEntry>(
+        lastHealthyAiKey(auth.user.workspaceId)
+      );
+      const activeProviders =
+        lastHealthy && rawActiveProviders.some((p) => p.id === lastHealthy.providerId)
+          ? [
+              ...rawActiveProviders.filter((p) => p.id === lastHealthy.providerId),
+              ...rawActiveProviders.filter((p) => p.id !== lastHealthy.providerId),
+            ]
+          : rawActiveProviders;
+
       const isGeneralChat = tier0.toolName === 'general_chat';
       const styleDirective =
         parsed.data.style === 'bilingual'
@@ -380,14 +412,28 @@ export function registerAiRoutes(
           const byokResult = await callByokCopilotText({
             provider: candidateProvider.provider,
             apiKey: candidateProvider.apiKey,
+            preferredModel:
+              candidateProvider.provider === 'gemini' && lastHealthy?.providerId === candidateProvider.id
+                ? lastHealthy.model
+                : undefined,
             systemPrompt,
             userMessage: groundedUserPrompt,
             history: parsed.data.history ?? [],
-            timeoutMs: 8500,
+            timeoutMs: 6500,
+            maxRetries: 2,
           });
           finalReply = byokResult.text;
           providerUsed = candidateProvider.provider;
           providerModel = byokResult.model;
+          await deps.adapters.cache.set(
+            lastHealthyAiKey(auth.user.workspaceId),
+            {
+              providerId: candidateProvider.id,
+              provider: candidateProvider.provider,
+              model: byokResult.model,
+            } satisfies LastHealthyAiEntry,
+            LAST_HEALTHY_AI_TTL_SEC
+          );
           break;
         } catch (err) {
           void err;
@@ -667,6 +713,7 @@ export function registerAiRoutes(
 
     const allStored = await listWorkspaceProviders(deps.store, deps.adapters, auth.user.workspaceId);
     await deps.adapters.cache.set(`ai:providers:${auth.user.workspaceId}`, allStored, PROVIDER_TTL_SEC);
+    await deps.adapters.cache.del(lastHealthyAiKey(auth.user.workspaceId));
 
     await deps.store.appendAuditLog({
       workspaceId: auth.user.workspaceId,
@@ -711,6 +758,7 @@ export function registerAiRoutes(
       existingCache.filter((e) => e.id !== targetId),
       PROVIDER_TTL_SEC
     );
+    await deps.adapters.cache.del(lastHealthyAiKey(auth.user.workspaceId));
     return c.json({ ok: true });
   });
 
@@ -743,6 +791,17 @@ export function registerAiRoutes(
       provider: target.provider,
       apiKey,
     });
+    if (probe.reachable) {
+      await deps.adapters.cache.set(
+        lastHealthyAiKey(auth.user.workspaceId),
+        {
+          providerId: target.id,
+          provider: target.provider,
+          model: probe.model,
+        } satisfies LastHealthyAiEntry,
+        LAST_HEALTHY_AI_TTL_SEC
+      );
+    }
 
     await deps.store.appendAuditLog({
       workspaceId: auth.user.workspaceId,
