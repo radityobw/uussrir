@@ -184,6 +184,8 @@ export function translateAuditAction(action: string): string {
       return 'Asisten AI menjadwal ulang pertemuan pada kalender akademik';
     case 'AI_ASSESSMENT_CREATED':
       return 'Asisten AI membuat draf paket kuis atau ujian';
+    case 'AI_ASSESSMENT_UPDATED':
+      return 'Asisten AI memperbarui judul, durasi, atau daftar soal kuis';
     case 'AI_GRADE_CREATED':
       return 'Asisten AI mencatat entri nilai siswa';
     case 'AI_SESSION_CREATED':

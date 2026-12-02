@@ -329,6 +329,7 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
     items: [
       { label: 'Buat surat wali murid', prompt: 'Buat surat wali murid undangan pertemuan kelas 8A' },
       { label: 'Buat handout Bahasa Inggris', prompt: 'Buat handout Bahasa Inggris Descriptive Text Kelas 8' },
+      { label: 'Buat soal ulangan cetak', prompt: 'Buatkan soal ulangan cetak Descriptive Text kelas 8' },
       { label: 'Pindahkan dokumen ke folder', prompt: 'Pindahkan surat Undangan Pertemuan ke folder Surat Resmi' },
       { label: 'Bagikan handout ke Bahan Ajar', prompt: 'Bagikan handout Bahasa Inggris ke kelas 8A' },
       { label: 'Buat kalender 1 tahun', prompt: 'Buat kalender akademik Bahasa Inggris Kelas 8 1 tahun' },
@@ -346,6 +347,7 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
   {
     group: 'Bahan Ajar & Folder',
     items: [
+      { label: 'Susun bahan ajar lengkap', prompt: 'Buatkan bahan ajar lengkap tentang Passive Voice kelas 9' },
       { label: 'Buat bahan ajar baru', prompt: 'Buat bahan ajar Greeting Cards Kelas 8' },
       { label: 'Buat folder baru', prompt: 'Buat folder bahan ajar Latihan Kosakata' },
       { label: 'Bagikan materi ke umum', prompt: 'Bagikan materi Descriptive Text ke publik' },
@@ -363,6 +365,7 @@ const ALL_MODULE_EXAMPLES: Array<{ group: string; items: Array<{ label: string; 
   {
     group: 'Kuis, Formulir & Nilai',
     items: [
+      { label: 'Buat 10 soal kuis otomatis', prompt: 'Buatkan 10 soal kuis Simple Past Tense kelas 8' },
       { label: 'Buat draf kuis baru', prompt: 'Buat kuis Narrative Text' },
       { label: 'Buka ruang kuis live', prompt: 'Buka ruang live untuk kuis Descriptive Text kelas 8A' },
       { label: 'Buat lembar jawaban berbobot', prompt: 'Buatkan formulir lembar jawaban Asesmen Sumatif Kelas 8 EFGH 40 soal' },

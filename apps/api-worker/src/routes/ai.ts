@@ -44,6 +44,11 @@ import {
   updateAiChatSessionRecord,
 } from '../ai/copilot-crud-engine.js';
 import {
+  LAST_HEALTHY_AI_TTL_SEC,
+  lastHealthyAiKey,
+  type LastHealthyAiEntry,
+} from '../ai/copilot-content-generator.js';
+import {
   checkAndTrackAiBudget,
   listWorkspaceProviders,
   PROVIDER_TTL_SEC,
@@ -53,18 +58,6 @@ import {
 } from '../ai/byok-provider.js';
 import type { WorkspaceStore } from '../store/types.js';
 import { problemJson, requireOwnerRole, requireSession } from './http.js';
-
-interface LastHealthyAiEntry {
-  providerId: string;
-  provider: string;
-  model: string;
-}
-
-const LAST_HEALTHY_AI_TTL_SEC = 24 * 60 * 60;
-
-function lastHealthyAiKey(workspaceId: string): string {
-  return `ai:last_healthy:${workspaceId}`;
-}
 
 export function registerAiRoutes(
   app: Hono,
@@ -272,10 +265,14 @@ export function registerAiRoutes(
       const outcome = await executeTier1Tool({
         store: deps.store,
         cache: deps.adapters.cache,
+        adapters: deps.adapters,
+        env: deps.env,
         workspaceId: auth.user.workspaceId,
         actorId: auth.user.id,
         toolName: tool,
         args,
+        userMessage: parsed.data.message,
+        isExplicitToolCall: Boolean(parsed.data.requestedTool),
       });
       if (!outcome.ok) {
         return problemJson(
@@ -294,6 +291,8 @@ export function registerAiRoutes(
         tier: 1,
         toolName: tool,
         mutationSnapshot: outcome.mutationSnapshot,
+        ...(outcome.providerUsed ? { providerUsed: outcome.providerUsed } : {}),
+        ...(outcome.providerModel ? { providerModel: outcome.providerModel } : {}),
         ...(outcome.data ?? {}),
         actionRoute: outcome.actionRoute,
         mutatedModule: outcome.mutatedModule,

@@ -15,6 +15,7 @@ import {
   type AiChatSessionMessageInput,
   type AiChatSessionRecord,
   type AppEnv,
+  type AssessmentQuestion,
   type CalendarEvent,
   type CalendarWeekday,
   type FolderScope,
@@ -24,6 +25,13 @@ import {
   type MaterialVisibility,
   type RpmContent,
 } from '@uussrir/validators';
+import {
+  generateAssessmentQuestionsWithAi,
+  generateCustomFormFieldsWithAi,
+  generateMaterialContentWithAi,
+  generateRpmContentWithAi,
+  generateWordDocumentHtmlWithAi,
+} from './copilot-content-generator.js';
 import type { StoredAiMutationSnapshot, StoredAiWorkflow, WorkspaceStore } from '../store/types.js';
 import {
   createWorkspaceBackupSnapshot,
@@ -381,6 +389,8 @@ export interface TierExecutionOutcome {
   reply: string;
   actionRoute: string;
   mutatedModule: string;
+  providerUsed?: string;
+  providerModel?: string;
   mutationSnapshot?: StoredAiMutationSnapshot;
   data?: Record<string, unknown>;
 }
@@ -728,16 +738,39 @@ export function resolveCopilotIntent(params: {
       strippedActionLower
     );
 
+  const hasNeedAuthoringPrefix =
+    !isHowToQuestion &&
+    /^(?:(?:halo|hallo|hai|hi|hello|assalamualaikum|permisi)[,!\s]+)?(?:(?:saya|ibu|aku|kita)\s+)?(?:butuh|perlu|minta(?:\s+tolong)?|ingin|mau)\s+/i.test(
+      lower
+    ) &&
+    !/^(?:ubah|mengubah|ganti|edit|perbarui|revisi|hapus|buang|lihat|tampilkan|cek|periksa|cari|terbitkan|bagikan|pulihkan|kembalikan)\b/i.test(
+      strippedActionLower
+    ) &&
+    !/\b(?:ubah|edit|perbarui|hapus|lihat|tampilkan|cek|mengecek|melihat|terbitkan|bagikan|pulihkan)\b/i.test(lower) &&
+    /\b(?:dokumen|word|docs|surat|handout|notulen|berita\s+acara|naskah|kuis|ujian|asesmen|soal|formulir|forms?|survei|lembar\s+jawaban|ljk|rpm|lkm|modul\s+ajar|materi|bahan\s+ajar|pengumuman|kalender)\b/i.test(
+      lower
+    );
+
+  const isAddToExistingTarget =
+    !isHowToQuestion &&
+    /^(?:tambah|tambahkan|menambahkan|sisipkan)\b/i.test(strippedActionLower) &&
+    /\b(?:ke|pada)\s+(?:kuis|ujian|asesmen|formulir|forms?|dokumen(?:\s+word)?|surat|handout|notulen|rpm)\b/i.test(
+      lower
+    );
+
   const isCreate =
     !isHowToQuestion &&
-    /^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|membikin|tambah|tambahkan|menambahkan|susun|susunkan|menyusun|siapkan|menyiapkan|input|catat|tulis|tuliskan|daftarkan)\b/i.test(
+    !isAddToExistingTarget &&
+    (/^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|membikin|tambah|tambahkan|menambahkan|susun|susunkan|menyusun|siapkan|menyiapkan|input|catat|tulis|tuliskan|daftarkan)\b/i.test(
       strippedActionLower
-    );
+    ) ||
+      hasNeedAuthoringPrefix);
   const isUpdate =
     !isHowToQuestion &&
-    /^(?:ubah|mengubah|ganti|mengganti|edit|mengedit|perbarui|memperbarui|revisi|naikkan|duplikat|duplikasi|salin|geser|pindah|pindahkan|jadwalkan\s+ulang|aktifkan|isi(?:\s+kunci)?|atur(?:\s+kunci)?|sinkron(?:kan)?)\b/i.test(
-      strippedActionLower
-    );
+    (isAddToExistingTarget ||
+      /^(?:ubah|mengubah|ganti|mengganti|edit|mengedit|perbarui|memperbarui|revisi|naikkan|duplikat|duplikasi|salin|geser|pindah|pindahkan|jadwalkan\s+ulang|aktifkan|isi(?:\s+kunci)?|atur(?:\s+kunci)?|sinkron(?:kan)?)\b/i.test(
+        strippedActionLower
+      ));
   const isDelete =
     !isHowToQuestion && /^(?:hapus|menghapus|buang|keluarkan)\b/i.test(strippedActionLower);
   const isPublish = !isHowToQuestion && /\b(?:terbitkan|publikasikan|bagikan|buka\s+akses)\b/i.test(lower);
@@ -1254,30 +1287,47 @@ export function resolveCopilotIntent(params: {
       };
     }
     if (
-      lower.includes('dokumen word') ||
-      lower.includes('surat wali') ||
-      lower.includes('surat edaran') ||
-      lower.includes('notulen') ||
-      lower.includes('berita acara') ||
-      lower.includes('handout') ||
-      lower.includes('soal ulangan cetak')
+      (lower.includes('dokumen word') ||
+        lower.includes('surat') ||
+        lower.includes('notulen') ||
+        lower.includes('berita acara') ||
+        lower.includes('handout') ||
+        lower.includes('soal cetak') ||
+        lower.includes('soal ulangan') ||
+        lower.includes('naskah soal') ||
+        /\bdocs\b/i.test(lower) ||
+        (lower.includes('dokumen') && !lower.includes('rpm'))) &&
+      !lower.includes('formulir') &&
+      !lower.includes('forms') &&
+      !/\bform\b/i.test(lower)
     ) {
       const category =
         lower.includes('surat')
           ? 'letter'
           : lower.includes('handout')
             ? 'handout'
-            : lower.includes('soal ulangan')
+            : lower.includes('soal')
               ? 'exam_sheet'
               : 'general';
       const cleanedTitle = cleanQuotedOrTrailingText(
-        strippedActionTrimmed.replace(/^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|tambah|tambahkan|tulis|tuliskan|susun|susunkan)\s+(?:dokumen\s+word\s*)?/i, '')
+        strippedActionTrimmed.replace(
+          /^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|tambah|tambahkan|tulis|tuliskan|susun|susunkan|siapkan)\s+(?:sebuah\s+)?(?:dokumen\s+word\s*|docs\s*)?/i,
+          ''
+        )
       );
+      const paperSize = /\bf4\b/i.test(lower)
+        ? 'F4'
+        : /(?:kertas|ukuran(?:\s+kertas)?)\s+letter\b/i.test(lower)
+          ? 'Letter'
+          : 'A4';
+      const orientation = /\b(landscape|lanskap|mendatar)\b/i.test(lower) ? 'landscape' : 'portrait';
       return {
         tool: 'create_word_document',
         args: {
           title: cleanedTitle || 'Dokumen Word Bahasa Inggris',
           documentCategory: category,
+          paperSize,
+          orientation,
         },
       };
     }
@@ -1399,16 +1449,29 @@ export function resolveCopilotIntent(params: {
         },
       };
     }
-    if (lower.includes('kuis') || lower.includes('ujian') || lower.includes('soal')) {
-      const titlePart = strippedActionTrimmed.replace(
-        /^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|tambah|tambahkan|susun|siapkan)\s+(?:draf\s+)?(?:kuis|ujian|soal)\s*(?:tentang\s+)?/i,
-        ''
-      );
+    if (lower.includes('kuis') || lower.includes('ujian') || lower.includes('soal') || lower.includes('asesmen')) {
+      const qCountMatch = trimmed.match(/\b(\d{1,2})\s*(?:soal|nomor|butir|pertanyaan)\b/i);
+      const durMatch = trimmed.match(/\b(\d{1,3})\s*menit\b/i);
+      const titlePart = strippedActionTrimmed
+        .replace(
+          /^(?:buat|buatkan|membuat|membuatkan|bikin|bikinkan|tambah|tambahkan|susun|siapkan)\s+(?:draf\s+)?(?:\d{1,2}\s*(?:soal|nomor|butir|pertanyaan)\s+)?(?:kuis|ujian|asesmen|soal)\s*(?:tentang\s+|mengenai\s+)?/i,
+          ''
+        )
+        .replace(/^\d{1,2}\s*(?:soal|nomor|butir|pertanyaan)\s+(?:kuis|ujian|asesmen)?\s*(?:tentang\s+|mengenai\s+)?/i, '');
+      const category = /(?:ujian|sumatif|\bpts\b|\bpas\b|\bsts\b|\bsas\b|\buas\b|\buts\b)/i.test(lower)
+        ? 'formal_exam'
+        : /(?:ulangan|harian)/i.test(lower)
+          ? 'standard_quiz'
+          : 'practice';
       return {
         tool: 'create_assessment',
         args: {
           title: cleanQuotedOrTrailingText(titlePart) || 'Kuis Latihan Bahasa Inggris',
-          category: lower.includes('ujian') ? 'formal_exam' : 'practice',
+          category,
+          gradeLevel: inferGradeLevel(trimmed),
+          ...(qCountMatch ? { questionCount: Math.min(30, Math.max(1, Number(qCountMatch[1]))) } : {}),
+          ...(durMatch ? { durationMinutes: Math.min(360, Math.max(5, Number(durMatch[1]))) } : {}),
+          ...(/tanpa\s+soal|hanya\s+kunci/i.test(lower) ? { answerSheetMode: true } : {}),
         },
       };
     }
@@ -1589,6 +1652,72 @@ export function resolveCopilotIntent(params: {
           ...(hasAnswerKeys ? { answerKeys: parsedKeys } : {}),
           ...(syncStudentRoster ? { syncStudentRoster: true } : {}),
           ...(targetClasses.length > 0 ? { targetClasses } : {}),
+        },
+      };
+    }
+    if (
+      (lower.includes('dokumen word') ||
+        lower.includes('surat') ||
+        lower.includes('handout') ||
+        lower.includes('notulen') ||
+        lower.includes('soal cetak')) &&
+      !lower.includes('formulir') &&
+      !lower.includes('forms') &&
+      !/\bform\b/i.test(lower)
+    ) {
+      const htmlMatch = trimmed.match(/(?:isi\s+naskah|naskah|html|konten)\s*[:=]?\s*(.+)$/i);
+      const docMatch = strippedActionTrimmed.match(
+        /(?:dokumen(?:\s+word)?|surat(?:\s+wali(?:\s+murid)?)?|handout|notulen|soal\s+cetak)\s+(.+?)(?:\s+(?:tambahkan|ubah|ganti|isi|dengan|catatan|menjadi)\s+[\s\S]*)?$/i
+      );
+      const paperSize = /\bf4\b/i.test(lower)
+        ? 'F4'
+        : /(?:kertas|ukuran(?:\s+kertas)?)\s+letter\b/i.test(lower)
+          ? 'Letter'
+          : undefined;
+      const orientation = /\b(landscape|lanskap|mendatar)\b/i.test(lower)
+        ? 'landscape'
+        : /\b(portrait|potret)\b/i.test(lower)
+          ? 'portrait'
+          : undefined;
+      return {
+        tool: 'update_rpm_word_document',
+        args: {
+          query: cleanQuotedOrTrailingText(docMatch?.[1] ?? ''),
+          ...(paperSize ? { paperSize } : {}),
+          ...(orientation ? { orientation } : {}),
+          ...(htmlMatch ? { richDocumentHtml: cleanQuotedOrTrailingText(htmlMatch[1]) } : { reviseWithAi: true }),
+        },
+      };
+    }
+    if (
+      (lower.includes('kuis') || lower.includes('ujian') || lower.includes('asesmen')) &&
+      !lower.includes('formulir') &&
+      !lower.includes('forms') &&
+      !/\bform\b/i.test(lower)
+    ) {
+      const addMatch = strippedActionTrimmed.match(/(?:tambah(?:kan)?|sisipkan)\s+(\d{1,2})\s*(?:soal|nomor|butir)/i);
+      const replaceMatch = strippedActionTrimmed.match(
+        /(?:ganti|buatkan\s+ulang|ubah\s+jumlah\s+soal)\s+(?:menjadi\s+)?(\d{1,2})\s*(?:soal|nomor|butir)/i
+      );
+      const durMatch = strippedActionTrimmed.match(/(?:durasi|waktu)\s*(?:menjadi|jadi|ke)?\s*(\d{1,3})\s*menit/i);
+      const titlePair =
+        !addMatch && !replaceMatch && !durMatch
+          ? strippedActionTrimmed.match(/(?:judul\s+)?(?:kuis|ujian|asesmen)\s+(.+?)\s+(?:menjadi|jadi)\s+(.+)$/i)
+          : null;
+      const targetAfterPrep = strippedActionTrimmed.match(/(?:ke|pada|untuk)\s+(?:kuis|ujian|asesmen)\s+(.+)$/i);
+      const targetInline = strippedActionTrimmed.match(
+        /(?:kuis|ujian|asesmen)\s+(.+?)(?:\s+(?:tambahkan|menjadi|durasi|waktu|dengan)\s+[\s\S]*)?$/i
+      );
+      const rawQuery = titlePair?.[1] ?? targetAfterPrep?.[1] ?? targetInline?.[1] ?? '';
+      return {
+        tool: 'update_assessment',
+        args: {
+          query: cleanQuotedOrTrailingText(rawQuery),
+          ...(titlePair ? { title: cleanQuotedOrTrailingText(titlePair[2]) } : {}),
+          ...(durMatch ? { durationMinutes: Math.min(360, Math.max(5, Number(durMatch[1]))) } : {}),
+          ...(addMatch ? { addQuestionCount: Math.min(20, Math.max(1, Number(addMatch[1]))) } : {}),
+          ...(replaceMatch ? { replaceQuestionCount: Math.min(30, Math.max(1, Number(replaceMatch[1]))) } : {}),
+          gradeLevel: inferGradeLevel(trimmed),
         },
       };
     }
@@ -2434,12 +2563,27 @@ function normalizeAnswerKeyMap(rawKeys: unknown): Map<number, string> {
 export async function executeTier1Tool(params: {
   store: WorkspaceStore;
   cache?: AdapterRegistry['cache'];
+  adapters?: AdapterRegistry;
+  env?: AppEnv;
   workspaceId: string;
   actorId: string;
   toolName: string;
   args: Record<string, unknown>;
+  userMessage?: string;
+  isExplicitToolCall?: boolean;
 }): Promise<TierExecutionOutcome> {
-  const { store, cache, workspaceId, actorId, toolName, args } = params;
+  const {
+    store,
+    cache,
+    adapters,
+    env,
+    workspaceId,
+    actorId,
+    toolName,
+    args,
+    userMessage,
+    isExplicitToolCall,
+  } = params;
 
   const logMutationAudit = async (action: string, resourceType: string, resourceId: string, metadata: Record<string, unknown>) => {
     await store.appendAuditLog({
@@ -2455,13 +2599,37 @@ export async function executeTier1Tool(params: {
 
   if (toolName === 'create_material') {
     const title = String(args.title ?? 'Materi Bahasa Inggris Baru').trim().slice(0, 180);
+    const subject = String(args.subject ?? 'Bahasa Inggris');
+    let description = String(args.description ?? 'Disusun melalui Asisten Mengajar.');
+    let contentText = String(args.contentText ?? `Ringkasan materi pembelajaran untuk topik ${title}.`);
+    let providerUsed: string | undefined;
+    let providerModel: string | undefined;
+
+    if (!args.contentText && !isExplicitToolCall && adapters && env) {
+      const aiMat = await generateMaterialContentWithAi({
+        store,
+        adapters,
+        env,
+        workspaceId,
+        title: title.length >= 2 ? title : 'Materi Bahasa Inggris Baru',
+        subject,
+        userMessage: userMessage || title,
+      });
+      if (aiMat) {
+        description = aiMat.description;
+        contentText = aiMat.contentText;
+        providerUsed = aiMat.provider;
+        providerModel = aiMat.model;
+      }
+    }
+
     const created = await store.createMaterial({
       workspaceId,
       folderId: typeof args.folderId === 'string' ? args.folderId : null,
       title: title.length >= 2 ? title : 'Materi Bahasa Inggris Baru',
-      subject: String(args.subject ?? 'Bahasa Inggris'),
-      description: String(args.description ?? 'Disusun melalui Asisten Mengajar.'),
-      contentText: String(args.contentText ?? `Ringkasan materi pembelajaran untuk topik ${title}.`),
+      subject,
+      description,
+      contentText,
       visibility: 'private',
       classIds: [],
       currentFileId: null,
@@ -2476,9 +2644,15 @@ export async function executeTier1Tool(params: {
     await logMutationAudit('AI_MATERIAL_CREATED', 'material', created.id, { title: created.title });
     return {
       ok: true,
-      reply: sanitizeCopilotMarkdown(`Bahan ajar "${created.title}" berhasil dibuat. Klik Batalkan Perubahan bila ingin menghapusnya kembali.`),
+      reply: sanitizeCopilotMarkdown(
+        providerUsed
+          ? `Bahan ajar "${created.title}" berhasil disusun lengkap (${providerUsed}) dan disimpan di Bahan Ajar. Klik Batalkan Perubahan bila ingin menghapusnya kembali.`
+          : `Bahan ajar "${created.title}" berhasil dibuat. Klik Batalkan Perubahan bila ingin menghapusnya kembali.`
+      ),
       actionRoute: '/teacher/materials',
       mutatedModule: 'materials',
+      ...(providerUsed ? { providerUsed } : {}),
+      ...(providerModel ? { providerModel } : {}),
       mutationSnapshot: snap,
       data: { material: created },
     };
@@ -2900,7 +3074,37 @@ export async function executeTier1Tool(params: {
         ? await buildStudentDropdownOptions(store, workspaceId, targetClasses)
         : { options: [] as string[], populatedClasses: [] as string[], placeholderClasses: [] as string[], realStudentCount: 0 };
 
-      const weights = distributeQuestionPoints(questionCount, totalPointsTarget);
+      let providerUsed: string | undefined;
+      let providerModel: string | undefined;
+      let aiQuizFields: FormField[] | null = null;
+      let aiQuizDescription: string | undefined;
+
+      if (args.answerSheetMode !== true && !isExplicitToolCall && adapters && env) {
+        const aiQuiz = await generateCustomFormFieldsWithAi({
+          store,
+          adapters,
+          env,
+          workspaceId,
+          title,
+          purpose: 'quiz',
+          userMessage: userMessage || title,
+          quizWithQuestions: true,
+          questionCount,
+          choiceCount,
+          totalPointsTarget,
+        });
+        if (aiQuiz && aiQuiz.fields.length > 0) {
+          aiQuizFields = aiQuiz.fields;
+          aiQuizDescription = aiQuiz.description;
+          providerUsed = aiQuiz.provider;
+          providerModel = aiQuiz.model;
+        }
+      }
+
+      const actualQuestionCount = aiQuizFields ? aiQuizFields.length : questionCount;
+      const weights = aiQuizFields
+        ? aiQuizFields.map((f) => Number(f.points ?? 0))
+        : distributeQuestionPoints(questionCount, totalPointsTarget);
       const uniqueWeights = Array.from(new Set(weights));
       const weightSummary =
         uniqueWeights.length === 1
@@ -2930,26 +3134,35 @@ export async function executeTier1Tool(params: {
 
       fields.push({
         id: 'sec_jawaban',
-        label: 'Lembar Jawaban Pilihan Ganda',
-        description: `Lembar jawaban khusus nomor soal (tanpa teks soal). Total ${questionCount} nomor dengan bobot total ${totalPointsTarget} poin (${weightSummary}).`,
+        label: aiQuizFields ? 'Soal Pilihan Ganda' : 'Lembar Jawaban Pilihan Ganda',
+        description: aiQuizFields
+          ? `Formulir kuis berisi ${actualQuestionCount} soal beserta bobot total ${totalPointsTarget} poin (${weightSummary}).`
+          : `Lembar jawaban khusus nomor soal (tanpa teks soal). Total ${questionCount} nomor dengan bobot total ${totalPointsTarget} poin (${weightSummary}).`,
         type: 'section',
         required: false,
       });
 
       let filledKeysCount = 0;
-      for (let i = 1; i <= questionCount; i++) {
-        const keyChoice = keyMap.get(i);
-        const validKey = keyChoice && choiceLetters.includes(keyChoice) ? keyChoice : undefined;
-        if (validKey) filledKeysCount += 1;
-        fields.push({
-          id: `q_${i}`,
-          label: `Nomor ${i}`,
-          type: 'radio',
-          required: true,
-          options: [...choiceLetters],
-          points: weights[i - 1],
-          ...(validKey ? { answerKey: validKey } : {}),
-        });
+      if (aiQuizFields) {
+        for (const qField of aiQuizFields) {
+          if (qField.answerKey) filledKeysCount += 1;
+          fields.push(qField);
+        }
+      } else {
+        for (let i = 1; i <= questionCount; i++) {
+          const keyChoice = keyMap.get(i);
+          const validKey = keyChoice && choiceLetters.includes(keyChoice) ? keyChoice : undefined;
+          if (validKey) filledKeysCount += 1;
+          fields.push({
+            id: `q_${i}`,
+            label: `Nomor ${i}`,
+            type: 'radio',
+            required: true,
+            options: [...choiceLetters],
+            points: weights[i - 1],
+            ...(validKey ? { answerKey: validKey } : {}),
+          });
+        }
       }
 
       const created = await store.createForm({
@@ -2960,7 +3173,9 @@ export async function executeTier1Tool(params: {
         status: 'draft',
         maxSubmissions: null,
         schemaJson: {
-          description: `Lembar Jawaban ${title} untuk SMP Negeri 4 Kota Serang (${questionCount} nomor, total bobot ${totalPointsTarget} poin).`,
+          description:
+            aiQuizDescription ??
+            `Lembar Jawaban ${title} untuk SMP Negeri 4 Kota Serang (${actualQuestionCount} nomor, total bobot ${totalPointsTarget} poin).`,
           confirmationMessage: 'Terima kasih, lembar jawaban asesmen Anda sudah tercatat.',
           requireParentalConsent: false,
           isQuiz: true,
@@ -2980,7 +3195,7 @@ export async function executeTier1Tool(params: {
       await logMutationAudit('AI_FORM_CREATED', 'form', created.id, {
         title: created.title,
         purpose: 'quiz',
-        questionCount,
+        questionCount: actualQuestionCount,
         totalPointsTarget,
       });
 
@@ -2993,23 +3208,53 @@ export async function executeTier1Tool(params: {
 
       const keyDetail =
         filledKeysCount > 0
-          ? `${filledKeysCount} dari ${questionCount} kunci jawaban sudah terisi.`
-          : `Kunci jawaban masih kosong (0/${questionCount}) agar bisa Ibu lengkapi lewat Formulir Siswa atau perintah "Isi kunci jawaban formulir ${created.title}: 1.A 2.B ...".`;
+          ? `${filledKeysCount} dari ${actualQuestionCount} kunci jawaban sudah terisi.`
+          : `Kunci jawaban masih kosong (0/${actualQuestionCount}) agar bisa Ibu lengkapi lewat Formulir Siswa atau perintah "Isi kunci jawaban formulir ${created.title}: 1.A 2.B ...".`;
 
       return {
         ok: true,
         reply: sanitizeCopilotMarkdown(
-          `Draf lembar jawaban "${created.title}" berhasil dibuat di menu Formulir Siswa.\n\n` +
+          `Draf ${aiQuizFields ? 'formulir kuis' : 'lembar jawaban'} "${created.title}" berhasil dibuat di menu Formulir Siswa${providerUsed ? ` (${providerUsed})` : ''}.\n\n` +
             `- Pilihan nama awal: ${classDetail}.\n` +
-            `- Susunan lembar jawaban: ${questionCount} nomor pilihan (${choiceLetters[0]}-${choiceLetters[choiceLetters.length - 1]}) tanpa teks soal, dengan pembobotan ${weightSummary} (total persis ${totalPointsTarget} poin).\n` +
+            `- Susunan: ${actualQuestionCount} nomor (${choiceLetters[0]}-${choiceLetters[choiceLetters.length - 1]})${aiQuizFields ? ' lengkap dengan teks soal' : ' tanpa teks soal'}, dengan pembobotan ${weightSummary} (total persis ${totalPointsTarget} poin).\n` +
             `- Kunci jawaban: ${keyDetail}\n\n` +
             'Ibu juga bisa langsung menulis perintah lanjutan seperti mengubah jumlah soal atau menyuntingnya di menu Formulir Siswa.'
         ),
         actionRoute: '/teacher/forms',
         mutatedModule: 'forms',
+        ...(providerUsed ? { providerUsed } : {}),
+        ...(providerModel ? { providerModel } : {}),
         mutationSnapshot: snap,
         data: { form: created },
       };
+    }
+
+    let customDescription = `Formulir ${title} untuk SMP Negeri 4 Kota Serang.`;
+    let customFields: FormField[] = [
+      { id: 'f_nama', label: 'Nama Lengkap', type: 'short_text', required: true },
+      { id: 'f_kelas', label: 'Kelas', type: 'dropdown', required: true, options: ['7A', '8A', '8B', '9A'] },
+      { id: 'f_catatan', label: 'Tanggapan atau Catatan', type: 'long_text', required: false },
+    ];
+    let providerUsed: string | undefined;
+    let providerModel: string | undefined;
+
+    if (!isExplicitToolCall && adapters && env) {
+      const aiCustom = await generateCustomFormFieldsWithAi({
+        store,
+        adapters,
+        env,
+        workspaceId,
+        title,
+        purpose,
+        userMessage: userMessage || title,
+        quizWithQuestions: false,
+      });
+      if (aiCustom && aiCustom.fields.length > 0) {
+        customFields = aiCustom.fields;
+        if (aiCustom.description) customDescription = aiCustom.description;
+        providerUsed = aiCustom.provider;
+        providerModel = aiCustom.model;
+      }
     }
 
     const created = await store.createForm({
@@ -3020,16 +3265,12 @@ export async function executeTier1Tool(params: {
       status: 'draft',
       maxSubmissions: null,
       schemaJson: {
-        description: `Formulir ${title} untuk SMP Negeri 4 Kota Serang.`,
+        description: customDescription,
         confirmationMessage: 'Terima kasih, isian formulir Anda sudah tercatat.',
         requireParentalConsent: purpose === 'registration',
         isQuiz: false,
         showScoreAfterSubmit: false,
-        fields: [
-          { id: 'f_nama', label: 'Nama Lengkap', type: 'short_text', required: true },
-          { id: 'f_kelas', label: 'Kelas', type: 'dropdown', required: true, options: ['7A', '8A', '8B', '9A'] },
-          { id: 'f_catatan', label: 'Tanggapan atau Catatan', type: 'long_text', required: false },
-        ],
+        fields: customFields,
       },
     });
     const snap = await store.createAiMutationSnapshot({
@@ -3042,9 +3283,15 @@ export async function executeTier1Tool(params: {
     await logMutationAudit('AI_FORM_CREATED', 'form', created.id, { title: created.title });
     return {
       ok: true,
-      reply: sanitizeCopilotMarkdown(`Draf formulir "${created.title}" berhasil dibuat. Ibu bisa menyunting pertanyaan di menu Formulir Siswa.`),
+      reply: sanitizeCopilotMarkdown(
+        providerUsed
+          ? `Draf formulir "${created.title}" (${customFields.length} pertanyaan khusus) berhasil disusun via ${providerUsed}. Ibu bisa menyunting atau menerbitkannya di menu Formulir Siswa.`
+          : `Draf formulir "${created.title}" berhasil dibuat. Ibu bisa menyunting pertanyaan di menu Formulir Siswa.`
+      ),
       actionRoute: '/teacher/forms',
       mutatedModule: 'forms',
+      ...(providerUsed ? { providerUsed } : {}),
+      ...(providerModel ? { providerModel } : {}),
       mutationSnapshot: snap,
       data: { form: created },
     };
@@ -3280,7 +3527,31 @@ export async function executeTier1Tool(params: {
     const gradeLevel = (args.gradeLevel === '7' || args.gradeLevel === '9' ? args.gradeLevel : '8') as '7' | '8' | '9';
     const semester = (args.semester === '2' ? '2' : '1') as '1' | '2';
     const className = String(args.className ?? `${gradeLevel}A`).trim();
-    const content = buildStarterRpmContent({ topic, className, gradeLevel, semester });
+    const starter = buildStarterRpmContent({ topic, className, gradeLevel, semester });
+    let content = starter;
+    let providerUsed: string | undefined;
+    let providerModel: string | undefined;
+
+    if (!isExplicitToolCall && adapters && env) {
+      const aiRpm = await generateRpmContentWithAi({
+        store,
+        adapters,
+        env,
+        workspaceId,
+        topic,
+        className,
+        gradeLevel,
+        semester,
+        userMessage: userMessage || topic,
+        starter,
+      });
+      if (aiRpm) {
+        content = aiRpm.content;
+        providerUsed = aiRpm.provider;
+        providerModel = aiRpm.model;
+      }
+    }
+
     const title = String(args.title ?? `RPM - ${topic} (Kelas ${className})`);
     const created = await store.createRpmDocument({
       workspaceId,
@@ -3291,7 +3562,9 @@ export async function executeTier1Tool(params: {
       semester,
       standardType: 'standardized',
       content,
-      changeSummary: 'Disusun oleh Asisten Mengajar (lengkap dengan LKM)',
+      changeSummary: providerUsed
+        ? `Disusun lengkap oleh Asisten Mengajar (${providerUsed})`
+        : 'Disusun oleh Asisten Mengajar (lengkap dengan LKM)',
       createdBy: actorId,
     });
     const snap = await store.createAiMutationSnapshot({
@@ -3304,9 +3577,15 @@ export async function executeTier1Tool(params: {
     await logMutationAudit('AI_RPM_CREATED', 'rpm', created.rpm.id, { title: created.rpm.title, topic });
     return {
       ok: true,
-      reply: sanitizeCopilotMarkdown(`RPM "${created.rpm.title}" beserta LKM murid otomatis berhasil disusun dan siap dicetak di menu Rencana Ajar (RPM).`),
+      reply: sanitizeCopilotMarkdown(
+        providerUsed
+          ? `RPM "${created.rpm.title}" beserta LKM murid berhasil disusun lengkap (${providerUsed}) dan siap dicetak di menu Rencana Ajar (RPM).`
+          : `RPM "${created.rpm.title}" beserta LKM murid otomatis berhasil disusun dan siap dicetak di menu Rencana Ajar (RPM).`
+      ),
       actionRoute: '/teacher/rpm',
       mutatedModule: 'rpm',
+      ...(providerUsed ? { providerUsed } : {}),
+      ...(providerModel ? { providerModel } : {}),
       mutationSnapshot: snap,
       data: { rpm: created.rpm },
     };
@@ -3386,11 +3665,34 @@ export async function executeTier1Tool(params: {
     const rawMargin = String(args.marginPreset ?? prevMeta?.marginPreset ?? 'normal').toLowerCase();
     const marginPreset: 'normal' | 'narrow' | 'moderate' | 'wide' =
       rawMargin === 'narrow' || rawMargin === 'moderate' || rawMargin === 'wide' ? rawMargin : 'normal';
-    const safeHtml =
+    const docCat = prevMeta?.documentCategory ?? 'rpm';
+    let providerUsed: string | undefined;
+    let providerModel: string | undefined;
+
+    let safeHtml =
       typeof args.richDocumentHtml === 'string' && args.richDocumentHtml.trim()
         ? sanitizeRichDocumentHtml(args.richDocumentHtml)
         : target.content.richDocumentHtml ??
-        sanitizeRichDocumentHtml(`<h2>${target.title}</h2><p>${target.content.learningMaterials || target.content.topic || ''}</p>`);
+          sanitizeRichDocumentHtml(`<h2>${target.title}</h2><p>${target.content.learningMaterials || target.content.topic || ''}</p>`);
+
+    if (!args.richDocumentHtml && args.reviseWithAi === true && !isExplicitToolCall && adapters && env) {
+      const aiDoc = await generateWordDocumentHtmlWithAi({
+        store,
+        adapters,
+        env,
+        workspaceId,
+        title: target.title,
+        documentCategory: docCat,
+        userMessage: userMessage || target.title,
+        existingHtml: safeHtml,
+      });
+      if (aiDoc) {
+        safeHtml = aiDoc.html;
+        providerUsed = aiDoc.provider;
+        providerModel = aiDoc.model;
+      }
+    }
+
     const nextTitle = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : target.title;
     const nextContent: RpmContent = {
       ...target.content,
@@ -3403,7 +3705,7 @@ export async function executeTier1Tool(params: {
         headerText: typeof args.headerText === 'string' ? args.headerText : prevMeta?.headerText ?? 'SMP Negeri 4 Kota Serang | Bahasa Inggris',
         footerText: typeof args.footerText === 'string' ? args.footerText : prevMeta?.footerText ?? 'Uus Sri Rahayuningsih, S.Pd.',
         showPageNumbers: typeof args.showPageNumbers === 'boolean' ? args.showPageNumbers : prevMeta?.showPageNumbers ?? true,
-        documentCategory: prevMeta?.documentCategory ?? 'rpm',
+        documentCategory: docCat,
       },
     };
     const updated = await store.updateRpmDocument({
@@ -3421,10 +3723,14 @@ export async function executeTier1Tool(params: {
     return {
       ok: true,
       reply: sanitizeCopilotMarkdown(
-        `Dokumen "${updated?.rpm.title ?? nextTitle}" disimpan dalam mode Pengolah Kata (kertas ${paperSize} ${orientation === 'landscape' ? 'lanskap' : 'potret'}).`
+        providerUsed
+          ? `Dokumen "${updated?.rpm.title ?? nextTitle}" berhasil diperbarui otomatis (${providerUsed}) dalam mode Pengolah Kata (kertas ${paperSize} ${orientation === 'landscape' ? 'lanskap' : 'potret'}).`
+          : `Dokumen "${updated?.rpm.title ?? nextTitle}" disimpan dalam mode Pengolah Kata (kertas ${paperSize} ${orientation === 'landscape' ? 'lanskap' : 'potret'}).`
       ),
-      actionRoute: '/teacher/rpm',
+      actionRoute: docCat !== 'rpm' ? '/teacher/word' : '/teacher/rpm',
       mutatedModule: 'rpm',
+      ...(providerUsed ? { providerUsed } : {}),
+      ...(providerModel ? { providerModel } : {}),
       mutationSnapshot: snap,
       data: { rpm: updated?.rpm },
     };
@@ -3450,7 +3756,27 @@ export async function executeTier1Tool(params: {
             : documentCategory === 'exam_sheet'
               ? `<h1>${title}</h1><p>Nama: ______________________ | Kelas: ______</p><h2>Petunjuk Pengerjaan</h2><p>Jawablah pertanyaan berikut dengan jelas dan teliti.</p>`
               : `<h1>${title}</h1><p>Disusun di SMP Negeri 4 Kota Serang oleh Uus Sri Rahayuningsih, S.Pd.</p><p>Tuliskan isi dokumen atau catatan penting di sini.</p>`;
-    const safeHtml = sanitizeRichDocumentHtml(starterHtml);
+    let safeHtml = sanitizeRichDocumentHtml(starterHtml);
+    let providerUsed: string | undefined;
+    let providerModel: string | undefined;
+
+    if (!args.richDocumentHtml && !isExplicitToolCall && adapters && env) {
+      const aiDoc = await generateWordDocumentHtmlWithAi({
+        store,
+        adapters,
+        env,
+        workspaceId,
+        title,
+        documentCategory,
+        userMessage: userMessage || title,
+      });
+      if (aiDoc) {
+        safeHtml = aiDoc.html;
+        providerUsed = aiDoc.provider;
+        providerModel = aiDoc.model;
+      }
+    }
+
     const starter = buildStarterRpmContent({ topic: title, className: '8A', gradeLevel: '8', semester: '1' });
     let targetFolderId: string | null = null;
     if (typeof args.folderId === 'string' && args.folderId.trim()) {
@@ -3482,7 +3808,9 @@ export async function executeTier1Tool(params: {
           documentCategory,
         },
       },
-      changeSummary: `Dokumen Word (${documentCategory}) dibuat oleh Asisten Mengajar`,
+      changeSummary: providerUsed
+        ? `Naskah Dokumen Word (${documentCategory}) disusun lengkap oleh Asisten Mengajar (${providerUsed})`
+        : `Dokumen Word (${documentCategory}) dibuat oleh Asisten Mengajar`,
       createdBy: actorId,
     });
     const snap = await store.createAiMutationSnapshot({
@@ -3499,10 +3827,14 @@ export async function executeTier1Tool(params: {
     return {
       ok: true,
       reply: sanitizeCopilotMarkdown(
-        `Dokumen Word "${created.rpm.title}" (${documentCategory}) berhasil dibuat dan siap disunting atau dicetak di menu Dokumen Word.`
+        providerUsed
+          ? `Dokumen Word "${created.rpm.title}" (${documentCategory}) berhasil disusun naskah lengkapnya (${providerUsed}) dan siap disunting atau dicetak di menu Dokumen Word.`
+          : `Dokumen Word "${created.rpm.title}" (${documentCategory}) berhasil dibuat dan siap disunting atau dicetak di menu Dokumen Word.`
       ),
       actionRoute: '/teacher/word',
       mutatedModule: 'rpm',
+      ...(providerUsed ? { providerUsed } : {}),
+      ...(providerModel ? { providerModel } : {}),
       mutationSnapshot: snap,
       data: { document: created.rpm },
     };
@@ -3874,7 +4206,80 @@ export async function executeTier1Tool(params: {
 
   if (toolName === 'create_assessment') {
     const title = String(args.title ?? 'Kuis Latihan Bahasa Inggris').trim();
-    const category = args.category === 'formal_exam' ? 'formal_exam' : args.category === 'standard_quiz' ? 'standard_quiz' : 'practice';
+    const category =
+      args.category === 'formal_exam'
+        ? 'formal_exam'
+        : args.category === 'standard_quiz'
+          ? 'standard_quiz'
+          : 'practice';
+    const rawGrade = String(args.gradeLevel ?? '8');
+    const gradeLevel: '7' | '8' | '9' = rawGrade === '7' || rawGrade === '9' ? rawGrade : '8';
+    const durationMinutes =
+      typeof args.durationMinutes === 'number' && Number.isFinite(args.durationMinutes)
+        ? Math.min(360, Math.max(5, Math.floor(args.durationMinutes)))
+        : 30;
+    const requestedCount =
+      typeof args.questionCount === 'number' && Number.isFinite(args.questionCount)
+        ? Math.min(30, Math.max(1, Math.floor(args.questionCount)))
+        : undefined;
+
+    let questions: AssessmentQuestion[] = [
+      {
+        id: 'q1',
+        type: 'multiple_choice',
+        prompt: `Choose the best expression related to ${title}.`,
+        points: 100,
+        options: [
+          { id: 'A', label: 'Good morning, how are you today?' },
+          { id: 'B', label: 'Yes, yesterday morning' },
+          { id: 'C', label: 'Thank you very much' },
+          { id: 'D', label: 'See you tomorrow afternoon' },
+        ],
+        answerKey: 'A',
+        numericTolerance: 0,
+      },
+    ];
+    let providerUsed: string | undefined;
+    let providerModel: string | undefined;
+
+    if (args.answerSheetMode === true) {
+      const sheetCount = requestedCount ?? 10;
+      const weights = distributeQuestionPoints(sheetCount, 100);
+      questions = Array.from({ length: sheetCount }, (_, idx) => ({
+        id: `q${idx + 1}`,
+        type: 'multiple_choice' as const,
+        prompt: `Nomor ${idx + 1}`,
+        points: weights[idx] ?? 10,
+        options: [
+          { id: 'A', label: 'A' },
+          { id: 'B', label: 'B' },
+          { id: 'C', label: 'C' },
+          { id: 'D', label: 'D' },
+        ],
+        answerKey: 'A',
+        numericTolerance: 0,
+      }));
+    } else if (!isExplicitToolCall && adapters && env) {
+      const aiQuiz = await generateAssessmentQuestionsWithAi({
+        store,
+        adapters,
+        env,
+        workspaceId,
+        title,
+        gradeLevel,
+        category,
+        questionCount: requestedCount ?? 5,
+        startIndex: 1,
+        totalPointsTarget: 100,
+        userMessage: userMessage || title,
+      });
+      if (aiQuiz && aiQuiz.questions.length > 0) {
+        questions = aiQuiz.questions;
+        providerUsed = aiQuiz.provider;
+        providerModel = aiQuiz.model;
+      }
+    }
+
     const created = await store.createAssessment({
       workspaceId,
       folderId: typeof args.folderId === 'string' ? args.folderId : null,
@@ -3883,28 +4288,13 @@ export async function executeTier1Tool(params: {
       title,
       category,
       mode: category === 'practice' ? 'practice' : 'standard',
-      durationMinutes: 30,
+      durationMinutes,
       startAt: null,
       endAt: null,
       maxAttempts: 2,
       requireSeb: false,
       sebConfigKeyHash: null,
-      questions: [
-        {
-          id: 'q1',
-          type: 'multiple_choice',
-          prompt: `Choose the best expression related to ${title}.`,
-          points: 10,
-          options: [
-            { id: 'A', label: 'Good morning, how are you today?' },
-            { id: 'B', label: 'Yes, yesterday morning' },
-            { id: 'C', label: 'Thank you very much' },
-            { id: 'D', label: 'See you tomorrow afternoon' },
-          ],
-          answerKey: 'A',
-          numericTolerance: 0,
-        },
-      ],
+      questions,
     });
     const snap = await store.createAiMutationSnapshot({
       workspaceId,
@@ -3913,14 +4303,23 @@ export async function executeTier1Tool(params: {
       operation: 'soft_delete',
       beforeState: { createdByAi: true, title: created.assessment.title },
     });
-    await logMutationAudit('AI_ASSESSMENT_CREATED', 'assessment', created.assessment.id, { title: created.assessment.title });
+    await logMutationAudit('AI_ASSESSMENT_CREATED', 'assessment', created.assessment.id, {
+      title: created.assessment.title,
+      questionCount: questions.length,
+    });
     return {
       ok: true,
-      reply: sanitizeCopilotMarkdown(`Draf kuis "${created.assessment.title}" berhasil dibuat dengan 1 soal contoh. Ibu dapat menambah soal interaktif lalu menerbitkannya kapan saja.`),
+      reply: sanitizeCopilotMarkdown(
+        providerUsed
+          ? `Draf kuis "${created.assessment.title}" berhasil dibuat dengan ${questions.length} soal (${providerUsed}, total bobot 100 poin). Ibu bisa langsung meninjau atau menerbitkannya di Kuis & Ujian Live.`
+          : `Draf kuis "${created.assessment.title}" berhasil dibuat dengan ${questions.length} soal. Ibu dapat menambah soal interaktif lalu menerbitkannya kapan saja.`
+      ),
       actionRoute: '/teacher/assessments',
       mutatedModule: 'assessments',
+      ...(providerUsed ? { providerUsed } : {}),
+      ...(providerModel ? { providerModel } : {}),
       mutationSnapshot: snap,
-      data: { assessment: created.assessment },
+      data: { assessment: created.assessment, version: created.version, questions },
     };
   }
 
@@ -3939,26 +4338,113 @@ export async function executeTier1Tool(params: {
         mutatedModule: 'assessments',
       };
     }
+    const latestVer = await store.getLatestAssessmentVersion(workspaceId, target.id);
+    const existingQuestions = Array.isArray(latestVer?.questionsSnapshot) ? latestVer.questionsSnapshot : [];
     const snap = await store.createAiMutationSnapshot({
       workspaceId,
       targetTable: 'assessments',
       targetId: target.id,
       operation: 'update',
-      beforeState: { title: target.title, durationMinutes: target.durationMinutes },
+      beforeState: {
+        title: target.title,
+        durationMinutes: target.durationMinutes,
+        ...(existingQuestions.length > 0 ? { questions: existingQuestions } : {}),
+      },
     });
+
+    const nextTitle = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : target.title;
+    const rawGrade = String(args.gradeLevel ?? '8');
+    const gradeLevel: '7' | '8' | '9' = rawGrade === '7' || rawGrade === '9' ? rawGrade : '8';
+    const addCount =
+      typeof args.addQuestionCount === 'number' && Number.isFinite(args.addQuestionCount)
+        ? Math.min(20, Math.max(1, Math.floor(args.addQuestionCount)))
+        : 0;
+    const replaceCount =
+      typeof args.replaceQuestionCount === 'number' && Number.isFinite(args.replaceQuestionCount)
+        ? Math.min(30, Math.max(1, Math.floor(args.replaceQuestionCount)))
+        : 0;
+
+    let nextQuestions: AssessmentQuestion[] | undefined;
+    let providerUsed: string | undefined;
+    let providerModel: string | undefined;
+
+    if (replaceCount > 0 || addCount > 0) {
+      const genCount = replaceCount > 0 ? replaceCount : addCount;
+      const startIndex = replaceCount > 0 ? 1 : existingQuestions.length + 1;
+      let newItems: AssessmentQuestion[] | null = null;
+      if (!isExplicitToolCall && adapters && env) {
+        const aiAdded = await generateAssessmentQuestionsWithAi({
+          store,
+          adapters,
+          env,
+          workspaceId,
+          title: nextTitle,
+          gradeLevel,
+          category: target.category,
+          questionCount: genCount,
+          startIndex,
+          totalPointsTarget: 100,
+          userMessage: userMessage || nextTitle,
+        });
+        if (aiAdded && aiAdded.questions.length > 0) {
+          newItems = aiAdded.questions;
+          providerUsed = aiAdded.provider;
+          providerModel = aiAdded.model;
+        }
+      }
+      if (!newItems) {
+        newItems = Array.from({ length: genCount }, (_, idx) => ({
+          id: `q${startIndex + idx}`,
+          type: 'multiple_choice' as const,
+          prompt: `Question ${startIndex + idx} for ${nextTitle}.`,
+          points: 10,
+          options: [
+            { id: 'A', label: 'Option A' },
+            { id: 'B', label: 'Option B' },
+            { id: 'C', label: 'Option C' },
+            { id: 'D', label: 'Option D' },
+          ],
+          answerKey: 'A',
+          numericTolerance: 0,
+        }));
+      }
+
+      const combined = replaceCount > 0 ? newItems : [...existingQuestions, ...newItems];
+      const balancedWeights = distributeQuestionPoints(combined.length, 100);
+      nextQuestions = combined.map((q, idx) => ({
+        ...q,
+        points: balancedWeights[idx] ?? q.points,
+      }));
+    }
+
     const updated = await store.updateAssessment({
       workspaceId,
       assessmentId: target.id,
-      title: typeof args.title === 'string' && args.title.trim() ? args.title.trim() : target.title,
+      title: nextTitle,
       durationMinutes: typeof args.durationMinutes === 'number' ? args.durationMinutes : undefined,
+      ...(nextQuestions ? { questions: nextQuestions } : {}),
+    });
+    await logMutationAudit('AI_ASSESSMENT_UPDATED', 'assessment', target.id, {
+      title: updated?.assessment.title ?? nextTitle,
+      totalQuestions: nextQuestions?.length ?? existingQuestions.length,
     });
     return {
       ok: true,
-      reply: sanitizeCopilotMarkdown(`Kuis "${updated?.assessment.title ?? target.title}" berhasil diperbarui.`),
+      reply: sanitizeCopilotMarkdown(
+        nextQuestions
+          ? `Kuis "${updated?.assessment.title ?? target.title}" diperbarui menjadi ${nextQuestions.length} soal${providerUsed ? ` (${providerUsed})` : ''} dengan total bobot persis 100 poin.`
+          : `Kuis "${updated?.assessment.title ?? target.title}" berhasil diperbarui.`
+      ),
       actionRoute: '/teacher/assessments',
       mutatedModule: 'assessments',
+      ...(providerUsed ? { providerUsed } : {}),
+      ...(providerModel ? { providerModel } : {}),
       mutationSnapshot: snap,
-      data: { assessment: updated?.assessment },
+      data: {
+        assessment: updated?.assessment,
+        ...(updated?.version ? { version: updated.version } : {}),
+        ...(nextQuestions ? { questions: nextQuestions } : {}),
+      },
     };
   }
 
@@ -5335,6 +5821,9 @@ export async function undoCopilotMutation(params: {
         assessmentId: targetId,
         title: beforeState.title,
         durationMinutes: typeof beforeState.durationMinutes === 'number' ? beforeState.durationMinutes : undefined,
+        ...(Array.isArray(beforeState.questions)
+          ? { questions: beforeState.questions as AssessmentQuestion[] }
+          : {}),
       });
     }
     return;
