@@ -415,6 +415,133 @@ describe('Phase 65 Gate: Worker SigV4 S3/R2 Storage, Multi-Provider BYOK AI Gate
     expect(or503Probe.reachable).toBe(true);
     expect(or503Probe.model).toBe('openrouter/free');
 
+    // Gemini AbortError timeout and empty-parts HTTP 200 both fail over cleanly to alternate Flash models
+    clearCachedGeminiModels();
+    try {
+      const geminiTimeoutProbe = await testByokProviderConnection({
+        provider: 'gemini',
+        apiKey: 'AIzaTimeoutFailover1',
+        fetchImpl: async (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/gemini-2.5-flash:generateContent')) {
+            const abortErr = new Error('The operation was aborted due to timeout');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+          }
+          if (url.endsWith('/v1beta/models')) {
+            return new Response(
+              JSON.stringify({
+                models: [
+                  { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+                  { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
+            return new Response(
+              JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
+              { status: 200 }
+            );
+          }
+          return new Response('Not found', { status: 404 });
+        },
+      });
+      expect(geminiTimeoutProbe.reachable).toBe(true);
+      expect(geminiTimeoutProbe.model).toBe('gemini-2.5-flash-lite');
+    } finally {
+      clearCachedGeminiModels();
+    }
+
+    clearCachedGeminiModels();
+    try {
+      const geminiEmptyProbe = await testByokProviderConnection({
+        provider: 'gemini',
+        apiKey: 'AIzaEmptyPartsFailover2',
+        fetchImpl: async (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/gemini-2.5-flash:generateContent')) {
+            return new Response(
+              JSON.stringify({ candidates: [{ content: { parts: [] } }] }),
+              { status: 200 }
+            );
+          }
+          if (url.endsWith('/v1beta/models')) {
+            return new Response(
+              JSON.stringify({
+                models: [
+                  { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes('/gemini-2.5-flash-lite:generateContent')) {
+            return new Response(
+              JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
+              { status: 200 }
+            );
+          }
+          return new Response('Not found', { status: 404 });
+        },
+      });
+      expect(geminiEmptyProbe.reachable).toBe(true);
+      expect(geminiEmptyProbe.model).toBe('gemini-2.5-flash-lite');
+    } finally {
+      clearCachedGeminiModels();
+    }
+
+    // OpenRouter openrouter/free recovers from wrapped HTTP 200 error and empty content, reporting routed model
+    let orEdgeAttempts = 0;
+    const orWrappedProbe = await testByokProviderConnection({
+      provider: 'openrouter',
+      apiKey: 'sk-or-wrapped-retry',
+      fetchImpl: async () => {
+        orEdgeAttempts += 1;
+        if (orEdgeAttempts === 1) {
+          return new Response(
+            JSON.stringify({ error: { code: 503, message: 'Provider overloaded' } }),
+            { status: 200 }
+          );
+        }
+        if (orEdgeAttempts === 2) {
+          return new Response(
+            JSON.stringify({
+              model: 'deepseek/deepseek-r1:free',
+              choices: [{ message: { content: '', reasoning: 'thinking only' } }],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            model: 'google/gemma-3-27b-it:free',
+            choices: [{ message: { content: [{ type: 'text', text: 'OK' }] } }],
+            usage: { prompt_tokens: 5, completion_tokens: 2 },
+          }),
+          { status: 200 }
+        );
+      },
+    });
+    expect(orEdgeAttempts).toBe(3);
+    expect(orWrappedProbe.reachable).toBe(true);
+    expect(orWrappedProbe.model).toBe('google/gemma-3-27b-it:free');
+
+    // Persistent timeout reports explicit timeout errorKind & layman Indonesian detail
+    const persistentTimeoutProbe = await testByokProviderConnection({
+      provider: 'openai',
+      apiKey: 'sk-timeout-only',
+      fetchImpl: async () => {
+        const abortErr = new Error('The operation was aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      },
+    });
+    expect(persistentTimeoutProbe.reachable).toBe(false);
+    expect(persistentTimeoutProbe.errorKind).toBe('timeout');
+    expect(persistentTimeoutProbe.detail).toContain('batas waktu');
+
     // Falls back gracefully to SafeRuleBasedAIGateway on HTTP 500
     const outageGateway = new ByokHttpAIGateway({
       provider: 'openai',

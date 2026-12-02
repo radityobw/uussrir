@@ -42,6 +42,36 @@ function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isAbortOrTimeoutError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.name === 'AbortError' || /abort|timeout|timed out/i.test(err.message))
+  );
+}
+
+function extractOpenAiMessageText(choice?: {
+  message?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown };
+}): string {
+  const content = choice?.message?.content;
+  if (typeof content === 'string') {
+    return content.trim();
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && 'text' in part) {
+          const text = (part as { text?: unknown }).text;
+          return typeof text === 'string' ? text : '';
+        }
+        return '';
+      })
+      .join('\n')
+      .trim();
+  }
+  return '';
+}
+
 const geminiResolvedModelCache = new Map<string, { model: string; expiresAt: number }>();
 
 type GeminiPart = { text?: string; thought?: boolean };
@@ -278,7 +308,7 @@ export async function callByokCopilotText(
     const baseRoot = (params.baseUrl?.trim() || GEMINI_DEFAULT_BASE_URL).replace(/\/+$/, '');
     const explicitModel = params.model?.trim();
     const initialModel = explicitModel || getCachedGeminiModel(baseRoot, params.apiKey) || DEFAULT_PROVIDER_MODELS.gemini;
-    const effectiveMaxOutputTokens = Math.max(maxTokens, 128);
+    const effectiveMaxOutputTokens = Math.max(maxTokens, 512);
     const contents = [
       ...history.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -308,20 +338,41 @@ export async function callByokCopilotText(
       );
     };
 
-    const initialRes = await invokeGemini(initialModel);
-    if (initialRes.ok) {
+    let initialRes: Response | null = null;
+    let initialFailureReason: string | null = null;
+    try {
+      initialRes = await invokeGemini(initialModel);
+    } catch (err) {
+      initialFailureReason = isAbortOrTimeoutError(err) ? 'TIMEOUT' : 'NETWORK_ERROR';
+    }
+
+    if (initialRes && initialRes.ok) {
       const data = (await initialRes.json()) as GeminiGenerateResponse;
-      rawText = extractGeminiCandidateText(data);
-      inputTokens = data.usageMetadata?.promptTokenCount ?? inputTokens;
-      outputTokens = data.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
-      resolvedModel = initialModel;
-      if (!explicitModel) {
-        setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+      const candText = extractGeminiCandidateText(data);
+      if (cleanAiOutputText(candText)) {
+        rawText = candText;
+        inputTokens = data.usageMetadata?.promptTokenCount ?? inputTokens;
+        outputTokens = data.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
+        resolvedModel = initialModel;
+        if (!explicitModel) {
+          setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+        }
+      } else {
+        initialFailureReason = 'EMPTY_AI_RESPONSE';
       }
-    } else if (
-      GEMINI_RETRYABLE_STATUSES.has(initialRes.status) ||
-      (initialRes.status === 400 && !explicitModel)
-    ) {
+    }
+
+    if (!cleanAiOutputText(rawText)) {
+      const canFailover =
+        initialFailureReason !== null ||
+        (initialRes !== null &&
+          (GEMINI_RETRYABLE_STATUSES.has(initialRes.status) ||
+            (initialRes.status === 400 && !explicitModel)));
+
+      if (!canFailover && initialRes) {
+        throw new Error(`HTTP_${initialRes.status}`);
+      }
+
       const discovered = await discoverGeminiGenerateModels({
         apiKey: params.apiKey,
         baseUrl: baseRoot,
@@ -332,15 +383,26 @@ export async function callByokCopilotText(
         .filter((m) => m !== initialModel)
         .slice(0, 4);
 
-      let lastErrorStatus = initialRes.status;
+      let lastHttpStatus: number | null = initialRes && !initialRes.ok ? initialRes.status : null;
+      let lastErrorCode = lastHttpStatus
+        ? `HTTP_${lastHttpStatus}`
+        : (initialFailureReason ?? 'NETWORK_ERROR');
       let succeeded = false;
+
       for (const candidate of fallbackCandidates) {
-        const res = await invokeGemini(candidate);
+        let res: Response;
+        try {
+          res = await invokeGemini(candidate);
+        } catch (err) {
+          lastErrorCode = isAbortOrTimeoutError(err) ? 'TIMEOUT' : 'NETWORK_ERROR';
+          continue;
+        }
         if (res.status === 401 || res.status === 403) {
           throw new Error(`HTTP_${res.status}`);
         }
         if (GEMINI_RETRYABLE_STATUSES.has(res.status)) {
-          lastErrorStatus = res.status;
+          lastHttpStatus = res.status;
+          lastErrorCode = `HTTP_${res.status}`;
           continue;
         }
         if (!res.ok) {
@@ -349,6 +411,7 @@ export async function callByokCopilotText(
         const candData = (await res.json()) as GeminiGenerateResponse;
         const candText = extractGeminiCandidateText(candData);
         if (!cleanAiOutputText(candText)) {
+          lastErrorCode = 'EMPTY_AI_RESPONSE';
           continue;
         }
         rawText = candText;
@@ -359,35 +422,46 @@ export async function callByokCopilotText(
         succeeded = true;
         break;
       }
-      if (!succeeded && initialRes.status === 503 && (lastErrorStatus === 503 || lastErrorStatus === 429)) {
+
+      if (
+        !succeeded &&
+        initialRes?.status === 503 &&
+        (lastHttpStatus === 503 || lastHttpStatus === 429)
+      ) {
         if (!params.fetchImpl) {
           await sleepMs(350);
         }
-        const retryRes = await invokeGemini(initialModel);
-        if (retryRes.ok) {
-          const retryData = (await retryRes.json()) as GeminiGenerateResponse;
-          const retryText = extractGeminiCandidateText(retryData);
-          if (cleanAiOutputText(retryText)) {
-            rawText = retryText;
-            inputTokens = retryData.usageMetadata?.promptTokenCount ?? inputTokens;
-            outputTokens = retryData.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
-            resolvedModel = initialModel;
-            if (!explicitModel) {
-              setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+        try {
+          const retryRes = await invokeGemini(initialModel);
+          if (retryRes.ok) {
+            const retryData = (await retryRes.json()) as GeminiGenerateResponse;
+            const retryText = extractGeminiCandidateText(retryData);
+            if (cleanAiOutputText(retryText)) {
+              rawText = retryText;
+              inputTokens = retryData.usageMetadata?.promptTokenCount ?? inputTokens;
+              outputTokens = retryData.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
+              resolvedModel = initialModel;
+              if (!explicitModel) {
+                setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+              }
+              succeeded = true;
             }
-            succeeded = true;
+          } else if (retryRes.status === 401 || retryRes.status === 403) {
+            throw new Error(`HTTP_${retryRes.status}`);
+          } else {
+            lastErrorCode = `HTTP_${retryRes.status}`;
           }
-        } else if (retryRes.status === 401 || retryRes.status === 403) {
-          throw new Error(`HTTP_${retryRes.status}`);
-        } else {
-          lastErrorStatus = retryRes.status;
+        } catch (err) {
+          if (err instanceof Error && /^HTTP_40[13]$/.test(err.message)) {
+            throw err;
+          }
+          lastErrorCode = isAbortOrTimeoutError(err) ? 'TIMEOUT' : 'NETWORK_ERROR';
         }
       }
+
       if (!succeeded) {
-        throw new Error(`HTTP_${lastErrorStatus}`);
+        throw new Error(lastErrorCode);
       }
-    } else {
-      throw new Error(`HTTP_${initialRes.status}`);
     }
   } else {
     const defaultEndpoint =
@@ -410,27 +484,41 @@ export async function callByokCopilotText(
       ...history.map((m) => ({ role: m.role, content: m.text })),
       { role: 'user', content: params.userMessage },
     ];
+    const effectiveMaxTokens = params.provider === 'openrouter' ? Math.max(maxTokens, 512) : maxTokens;
     const canRetryOpenRouter =
       params.provider === 'openrouter' &&
       (resolvedModel === 'openrouter/free' || resolvedModel.endsWith(':free'));
     const maxAttempts = canRetryOpenRouter ? 3 : 1;
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      const res = await fetchWithTimeout(
-        fetchImpl,
-        url,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            model: resolvedModel,
-            max_tokens: maxTokens,
-            temperature: 0.35,
-            messages,
-          }),
-        },
-        timeoutMs
-      );
+      let res: Response;
+      try {
+        res = await fetchWithTimeout(
+          fetchImpl,
+          url,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              model: resolvedModel,
+              max_tokens: effectiveMaxTokens,
+              temperature: 0.35,
+              messages,
+            }),
+          },
+          timeoutMs
+        );
+      } catch (err) {
+        const timedOut = isAbortOrTimeoutError(err);
+        if (canRetryOpenRouter && attempt < maxAttempts - 1) {
+          if (!params.fetchImpl) {
+            await sleepMs(350);
+          }
+          continue;
+        }
+        throw timedOut ? new Error('TIMEOUT') : err;
+      }
+
       if (canRetryOpenRouter && OPENROUTER_RETRYABLE_STATUSES.has(res.status) && attempt < maxAttempts - 1) {
         if (!params.fetchImpl) {
           await sleepMs(350);
@@ -441,12 +529,42 @@ export async function callByokCopilotText(
         throw new Error(`HTTP_${res.status}`);
       }
       const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
+        model?: string;
+        error?: { code?: number | string; message?: string };
+        choices?: Array<{
+          message?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown };
+        }>;
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
-      rawText = data.choices?.[0]?.message?.content ?? '';
+      if (data.error) {
+        const errCode = Number(data.error.code);
+        const isRetryable = !Number.isFinite(errCode) || OPENROUTER_RETRYABLE_STATUSES.has(errCode);
+        if (canRetryOpenRouter && isRetryable && attempt < maxAttempts - 1) {
+          if (!params.fetchImpl) {
+            await sleepMs(350);
+          }
+          continue;
+        }
+        throw new Error(Number.isFinite(errCode) ? `HTTP_${errCode}` : 'UPSTREAM_ERROR');
+      }
+
+      const candidateText = extractOpenAiMessageText(data.choices?.[0]);
+      if (!cleanAiOutputText(candidateText)) {
+        if (canRetryOpenRouter && attempt < maxAttempts - 1) {
+          if (!params.fetchImpl) {
+            await sleepMs(350);
+          }
+          continue;
+        }
+        throw new Error('EMPTY_AI_RESPONSE');
+      }
+
+      rawText = candidateText;
       inputTokens = data.usage?.prompt_tokens ?? inputTokens;
       outputTokens = data.usage?.completion_tokens ?? estimateTokens(rawText);
+      if (params.provider === 'openrouter' && typeof data.model === 'string' && data.model.trim()) {
+        resolvedModel = data.model.trim();
+      }
       break;
     }
   }
@@ -474,6 +592,7 @@ export async function testByokProviderConnection(
   provider: ByokProviderName;
   model: string;
   statusCode?: number;
+  errorKind?: 'auth' | 'quota' | 'not_found' | 'overloaded' | 'empty_response' | 'timeout' | 'network';
   detail: string;
 }> {
   const fallbackModel = params.model?.trim() || DEFAULT_PROVIDER_MODELS[params.provider];
@@ -481,8 +600,8 @@ export async function testByokProviderConnection(
     const result = await callByokCopilotText({
       ...params,
       model: params.model,
-      timeoutMs: params.timeoutMs ?? 12000,
-      maxTokens: 64,
+      timeoutMs: params.timeoutMs ?? 9000,
+      maxTokens: 128,
       systemPrompt: 'Respond with one word: OK',
       userMessage: 'OK',
     });
@@ -497,27 +616,56 @@ export async function testByokProviderConnection(
     const msg = err instanceof Error ? err.message : 'UNKNOWN';
     const match = msg.match(/^HTTP_(\d+)$/);
     const statusCode = match ? Number(match[1]) : undefined;
+    let errorKind:
+      | 'auth'
+      | 'quota'
+      | 'not_found'
+      | 'overloaded'
+      | 'empty_response'
+      | 'timeout'
+      | 'network' = 'network';
     let detail: string;
+
     if (statusCode === 401 || statusCode === 403) {
+      errorKind = 'auth';
       detail = 'Kunci layanan AI ditolak oleh penyedia. Periksa kembali kunci yang dimasukkan.';
     } else if (params.provider === 'openrouter' && statusCode === 404) {
+      errorKind = 'not_found';
       detail =
         'Model gratis OpenRouter (openrouter/free) belum mendapat jalur aktif. Buka https://openrouter.ai/settings/privacy lalu aktifkan izin model gratis (Free model publication), kemudian klik Uji Koneksi lagi.';
     } else if (params.provider === 'openrouter' && statusCode === 402) {
+      errorKind = 'quota';
       detail =
         'Saldo kredit OpenRouter tidak mencukupi. Pastikan akun OpenRouter tidak bersaldo negatif lalu coba lagi. Mode standar sekolah tetap aktif.';
     } else if (params.provider === 'gemini' && statusCode === 429) {
+      errorKind = 'quota';
       detail =
         'Kuota sementara Google Gemini penuh (429). Tunggu sekitar 1 menit lalu klik Uji Koneksi lagi, atau periksa status proyek di Google AI Studio.';
     } else if (statusCode === 503 || statusCode === 502 || statusCode === 504) {
+      errorKind = 'overloaded';
       detail =
         'Server penyedia AI sedang padat sementara (503). Tunggu beberapa detik lalu klik Uji Koneksi lagi; mode standar sekolah tetap aktif.';
     } else if (statusCode === 404) {
+      errorKind = 'not_found';
       detail =
         'Model AI pada layanan ini tidak tersedia (404). Periksa kembali proyek atau pengaturan layanan AI Anda. Mode standar sekolah tetap aktif.';
+    } else if (statusCode === 429) {
+      errorKind = 'quota';
+      detail =
+        'Kuota permintaan penyedia AI sedang penuh (429). Tunggu beberapa saat lalu coba lagi. Mode standar sekolah tetap aktif.';
     } else if (statusCode) {
+      errorKind = 'network';
       detail = `Penyedia AI merespons dengan status ${statusCode}. Mode standar sekolah tetap aktif.`;
+    } else if (msg === 'EMPTY_AI_RESPONSE') {
+      errorKind = 'empty_response';
+      detail =
+        'Layanan AI merespons tetapi belum mengembalikan teks jawaban. Klik Uji Koneksi sekali lagi; mode standar sekolah tetap aktif.';
+    } else if (msg === 'TIMEOUT' || isAbortOrTimeoutError(err)) {
+      errorKind = 'timeout';
+      detail =
+        'Layanan AI terlalu lambat merespons hingga melewati batas waktu. Tunggu beberapa detik lalu klik Uji Koneksi lagi; mode standar sekolah tetap aktif.';
     } else {
+      errorKind = 'network';
       detail = 'Penyedia AI belum dapat dihubungi saat ini. Mode standar sekolah tetap aman digunakan.';
     }
     return {
@@ -525,6 +673,7 @@ export async function testByokProviderConnection(
       provider: params.provider,
       model: fallbackModel,
       statusCode,
+      errorKind,
       detail,
     };
   }

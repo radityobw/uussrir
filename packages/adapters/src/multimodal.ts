@@ -48,19 +48,32 @@ async function postGeminiMultimodalWithDiscovery(params: {
     });
   };
 
-  const initialRes = await postCandidate(initialModel);
-  if (initialRes.ok) {
+  let initialRes: Response | null = null;
+  let initialTimedOut = false;
+  try {
+    initialRes = await postCandidate(initialModel);
+  } catch (err) {
+    void err;
+    initialTimedOut = true;
+  }
+
+  if (initialRes && initialRes.ok) {
     const data = (await initialRes.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
     };
     const text = extractGeminiCandidateText(data);
-    if (text && !params.explicitModel?.trim()) {
-      setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+    if (text) {
+      if (!params.explicitModel?.trim()) {
+        setCachedGeminiModel(baseRoot, params.apiKey, initialModel);
+      }
+      return text;
     }
-    return text || null;
+    initialTimedOut = true;
   }
 
   if (
+    !initialTimedOut &&
+    initialRes !== null &&
     !new Set([404, 429, 500, 502, 503, 504]).has(initialRes.status) &&
     !(initialRes.status === 400 && !params.explicitModel?.trim())
   ) {
@@ -78,7 +91,13 @@ async function postGeminiMultimodalWithDiscovery(params: {
     .slice(0, 3);
 
   for (const candidate of candidates) {
-    const res = await postCandidate(candidate);
+    let res: Response;
+    try {
+      res = await postCandidate(candidate);
+    } catch (err) {
+      void err;
+      continue;
+    }
     if (!res.ok) continue;
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
