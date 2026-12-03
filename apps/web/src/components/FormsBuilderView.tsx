@@ -2090,23 +2090,32 @@ export function FormsBuilderView({
                       </div>
                     );
                   })()}
-                  {selectedForm.schemaJson.fields.map((fld, idx) => {
-                    const isExpanded = Boolean(expandedOptionFieldIds[fld.id]);
-                    const opts = fld.options ?? [];
-                    const visibleOpts = isExpanded || opts.length <= 12 ? opts : opts.slice(0, 8);
-                    return (
-                      <div
-                        key={fld.id}
-                        className={`rounded-xl border p-3.5 text-xs ${fld.type === 'section'
-                            ? 'border-[#C79A3A] border-t-4 border-t-[#C79A3A] bg-[#FEF6E2]/50'
-                            : 'border-[#E2D9C8] bg-[#FAF8F5]'
-                          }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-[#0D3B66]">
-                            {fld.type === 'section' ? fld.label : `${idx + 1}. ${fld.label}`}
-                            {fld.required ? ' *' : ''}
-                          </span>
+                  {(() => {
+                    let questionOrder = 0;
+                    return selectedForm.schemaJson.fields.map((fld) => {
+                      if (fld.type !== 'section') questionOrder += 1;
+                      const isExpanded = Boolean(expandedOptionFieldIds[fld.id]);
+                      const opts = fld.options ?? [];
+                      const visibleOpts = isExpanded || opts.length <= 12 ? opts : opts.slice(0, 8);
+                      const displayLabel =
+                        fld.type === 'section'
+                          ? fld.label
+                          : /^Nomor\s+\d+\b/i.test(fld.label.trim())
+                            ? fld.label
+                            : `${questionOrder}. ${fld.label}`;
+                      return (
+                        <div
+                          key={fld.id}
+                          className={`rounded-xl border p-3.5 text-xs ${fld.type === 'section'
+                              ? 'border-[#C79A3A] border-t-4 border-t-[#C79A3A] bg-[#FEF6E2]/50'
+                              : 'border-[#E2D9C8] bg-[#FAF8F5]'
+                            }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-[#0D3B66]">
+                              {displayLabel}
+                              {fld.required ? ' *' : ''}
+                            </span>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {typeof fld.points === 'number' && fld.points > 0 && (
                               <span className="font-mono-code inline-flex items-center whitespace-nowrap rounded-full bg-[#FEF6E2] px-2.5 py-0.5 text-[11px] font-bold text-[#7A5A12]">
@@ -2160,7 +2169,8 @@ export function FormsBuilderView({
                         )}
                       </div>
                     );
-                  })}
+                  });
+                })()}
                 </div>
               )}
 

@@ -4,10 +4,12 @@ import {
   COMPACT_RPM_SECTION_BLOCKS,
   computePurgeAt,
   distributeQuestionPoints,
+  distributeWeightedQuestionPoints,
   extractCalendarEventsFromText,
   generateAnnualEnglishSchedule,
   MaterialVisibilitySchema,
   parseAnswerKeyText,
+  parseCsvTable,
   pseudonymizeStudentText,
   sanitizeCopilotMarkdown,
   sanitizeRichDocumentHtml,
@@ -25,6 +27,13 @@ import {
   type MaterialVisibility,
   type RpmContent,
 } from '@uussrir/validators';
+import {
+  extractAssessmentBlueprintFromText,
+  extractClassRostersFromTables,
+  resolveRosterDropdownFromSections,
+  type ParsedAssessmentBlueprint,
+  type ParsedClassRosterSection,
+} from './copilot-attachment-reader.js';
 import {
   generateAssessmentQuestionsWithAi,
   generateCustomFormFieldsWithAi,
@@ -1415,7 +1424,12 @@ export function resolveCopilotIntent(params: {
         };
       }
 
-      const targetClasses = parseTargetClassesFromText(trimmed);
+      const promptDirectiveSlice =
+        trimmed.split(/\b(?:DAFTAR\s+HADIR|DATA\s+SISWA|KUNCI\s+JAWABAN|PEDOMAN\s+PENILAIAN)\b/i)[0] || trimmed;
+      const targetClasses = parseTargetClassesFromText(promptDirectiveSlice);
+      const yrMatch = promptDirectiveSlice.match(/(20\d{2})\s*[-/\s]\s*(20\d{2})/);
+      const academicYearHint =
+        yrMatch && Number(yrMatch[2]) === Number(yrMatch[1]) + 1 ? `${yrMatch[1]}-${yrMatch[2]}` : undefined;
       const choiceCount = /(?:a\s*(?:-|sampai|s\.?d\.?|hingga)\s*e|5\s*pilihan|lima\s*pilihan|\bpilihan\s+e\b)/i.test(
         lower
       )
@@ -1424,11 +1438,14 @@ export function resolveCopilotIntent(params: {
       const allowedChoices = choiceCount === 5 ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'];
       const keySectionMatch = trimmed.match(/(?:kunci(?:\s+jawaban)?(?:\s*[:=]|nya\s*:?))\s*([\s\S]+)$/i);
       const parsedKeys =
-        keySectionMatch && /\b\d{1,3}\s*[.):=\-]\s*[A-Ea-e]\b/.test(keySectionMatch[1])
+        keySectionMatch && /\b\d{1,3}\s*[.):=\-|\t]\s*[A-Ea-e]\b/.test(keySectionMatch[1])
           ? parseAnswerKeyText(keySectionMatch[1], allowedChoices)
           : {};
       const maxKeyNum = Object.keys(parsedKeys).reduce((max, k) => Math.max(max, Number(k) || 0), 0);
-      const countMatch = trimmed.match(/\b(\d{1,3})\s*(?:soal|nomor|butir|pertanyaan|pg|pilihan\s+ganda)\b/i);
+      const countMatch = promptDirectiveSlice.match(
+        /\b(\d{1,3})\s*(?:soal|nomor|butir|pertanyaan|pg|pilihan\s+ganda)\b/i
+      );
+      const questionCountExplicit = Boolean(countMatch || maxKeyNum > 0);
       const rawCount = countMatch ? Number(countMatch[1]) : maxKeyNum > 0 ? maxKeyNum : 40;
       const questionCount = Math.min(100, Math.max(1, rawCount));
       const totalPointsMatch = trimmed.match(/total\s*(?:nilai|skor|bobot|poin)\s*[:=]?\s*(\d{1,4})/i);
@@ -1445,9 +1462,11 @@ export function resolveCopilotIntent(params: {
           purpose: 'quiz',
           answerSheetMode: isAnswerSheet,
           questionCount,
+          questionCountExplicit,
           choiceCount,
           totalPointsTarget,
           targetClasses,
+          ...(academicYearHint ? { academicYearHint } : {}),
           includeStudentNameDropdown,
           answerKeys: Object.keys(parsedKeys).length > 0 ? parsedKeys : undefined,
         },
@@ -2605,6 +2624,8 @@ export async function executeTier1Tool(params: {
   attachmentContext?: string;
   attachmentMediaParts?: ByokMediaPart[];
   attachmentFileIds?: string[];
+  attachmentRosters?: ParsedClassRosterSection[];
+  attachmentBlueprint?: ParsedAssessmentBlueprint | null;
 }): Promise<TierExecutionOutcome> {
   const {
     store,
@@ -2620,6 +2641,8 @@ export async function executeTier1Tool(params: {
     attachmentContext,
     attachmentMediaParts,
     attachmentFileIds,
+    attachmentRosters,
+    attachmentBlueprint,
   } = params;
 
   const logMutationAudit = async (action: string, resourceType: string, resourceId: string, metadata: Record<string, unknown>) => {
@@ -3098,10 +3121,51 @@ export async function executeTier1Tool(params: {
         : 'general') as FormPurpose;
 
     if (isQuizSheet) {
-      const rawCount = typeof args.questionCount === 'number' && Number.isFinite(args.questionCount)
-        ? Math.floor(args.questionCount)
-        : 40;
-      const questionCount = Math.min(100, Math.max(1, rawCount));
+      const combinedRosters: ParsedClassRosterSection[] = [...(attachmentRosters ?? [])];
+      if (userMessage && /(?:\b[789]\s*[A-Za-z]\b|\bDAFTAR\s+HADIR\b|\bNAMA\s+SISWA\b)/i.test(userMessage)) {
+        const inlineMatch = userMessage.search(
+          /\b(?:DAFTAR\s+HADIR|DATA\s+SISWA|(?:KELAS\s+)?(?:VII|VIII|IX|[789])\s*[- ]?[A-Za-z])\b/i
+        );
+        const inlineSlice = inlineMatch >= 0 ? userMessage.slice(inlineMatch) : userMessage;
+        const inlineRows = parseCsvTable(inlineSlice);
+        if (inlineRows.length >= 2) {
+          combinedRosters.push(
+            ...extractClassRostersFromTables([{ label: 'Teks Pesan', rows: inlineRows }])
+          );
+        }
+      }
+
+      const textBlueprint = userMessage ? extractAssessmentBlueprintFromText(userMessage) : null;
+      const contextBlueprint =
+        !attachmentBlueprint && attachmentContext?.trim()
+          ? extractAssessmentBlueprintFromText(attachmentContext)
+          : null;
+      const baseBlueprint = attachmentBlueprint ?? contextBlueprint;
+      const mergedBlueprint: ParsedAssessmentBlueprint | null =
+        baseBlueprint && textBlueprint
+          ? {
+              questionCount: Math.max(baseBlueprint.questionCount, textBlueprint.questionCount),
+              answerKeys: { ...baseBlueprint.answerKeys, ...textBlueprint.answerKeys },
+              sections: textBlueprint.sections.length > 0 ? textBlueprint.sections : baseBlueprint.sections,
+              rawMaxScore:
+                textBlueprint.sections.length > 0
+                  ? textBlueprint.rawMaxScore
+                  : baseBlueprint.rawMaxScore,
+            }
+          : baseBlueprint ?? textBlueprint;
+
+      const countWasProvided =
+        args.questionCountExplicit === true ||
+        (isExplicitToolCall === true && typeof args.questionCount === 'number' && Number.isFinite(args.questionCount));
+      const fallbackCount =
+        typeof args.questionCount === 'number' && Number.isFinite(args.questionCount)
+          ? Math.floor(args.questionCount)
+          : 40;
+      const resolvedCount =
+        mergedBlueprint && mergedBlueprint.questionCount > 0 && !countWasProvided
+          ? mergedBlueprint.questionCount
+          : fallbackCount;
+      const questionCount = Math.min(100, Math.max(1, resolvedCount));
       const choiceCount = args.choiceCount === 5 ? 5 : 4;
       const choiceLetters = choiceCount === 5 ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'];
       const totalPointsTarget =
@@ -3112,22 +3176,104 @@ export async function executeTier1Tool(params: {
       const targetClasses = Array.isArray(args.targetClasses)
         ? args.targetClasses.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
         : [];
+
       const rawKeyMap = normalizeAnswerKeyMap(args.answerKeys);
-      const keyMap =
-        rawKeyMap.size > 0 || !attachmentContext?.trim()
+      const blueprintKeyMap = new Map<number, string | string[]>();
+      if (mergedBlueprint) {
+        for (const [kStr, val] of Object.entries(mergedBlueprint.answerKeys)) {
+          const num = Number(kStr);
+          if (!Number.isInteger(num) || num < 1) continue;
+          if (Array.isArray(val) && val.length > 0) {
+            blueprintKeyMap.set(num, val.map((v) => String(v).trim().toUpperCase()).filter(Boolean));
+          } else if (typeof val === 'string' && val.trim()) {
+            blueprintKeyMap.set(num, val.trim().toUpperCase());
+          }
+        }
+      }
+      const fallbackKeyMap =
+        rawKeyMap.size > 0 || blueprintKeyMap.size > 0 || !attachmentContext?.trim()
           ? rawKeyMap
           : normalizeAnswerKeyMap(attachmentContext);
 
-      const rosterInfo = includeStudentNameDropdown
-        ? await buildStudentDropdownOptions(store, workspaceId, targetClasses)
-        : { options: [] as string[], populatedClasses: [] as string[], placeholderClasses: [] as string[], realStudentCount: 0 };
+      const getAnswerKeyForQuestion = (qNum: number): string | string[] | undefined => {
+        const fromRaw = rawKeyMap.get(qNum);
+        const fromBlueprint = blueprintKeyMap.get(qNum);
+        if (isExplicitToolCall && fromRaw) return fromRaw;
+        if (fromBlueprint !== undefined) return fromBlueprint;
+        if (fromRaw) return fromRaw;
+        return fallbackKeyMap.get(qNum);
+      };
+
+      const preferredYear =
+        typeof args.academicYearHint === 'string' && args.academicYearHint.trim()
+          ? args.academicYearHint.trim()
+          : userMessage ?? null;
+      const fromAttachedRosters =
+        includeStudentNameDropdown && combinedRosters.length > 0
+          ? resolveRosterDropdownFromSections(combinedRosters, targetClasses, preferredYear)
+          : null;
+
+      let rosterInfo: {
+        options: string[];
+        populatedClasses: string[];
+        placeholderClasses: string[];
+        realStudentCount: number;
+        rosterSource: 'lampiran' | 'database' | 'campuran' | 'kosong';
+      };
+
+      if (!includeStudentNameDropdown) {
+        rosterInfo = {
+          options: [],
+          populatedClasses: [],
+          placeholderClasses: [],
+          realStudentCount: 0,
+          rosterSource: 'kosong',
+        };
+      } else if (fromAttachedRosters && fromAttachedRosters.studentCount > 0) {
+        const mergedOptions = [...fromAttachedRosters.options];
+        const populatedClasses = [...fromAttachedRosters.populatedClasses];
+        const placeholderClasses: string[] = [];
+        let dbStudentCount = 0;
+
+        if (fromAttachedRosters.missingClasses.length > 0) {
+          const fallbackForMissing = await buildStudentDropdownOptions(
+            store,
+            workspaceId,
+            fromAttachedRosters.missingClasses
+          );
+          for (const cls of fallbackForMissing.populatedClasses) {
+            if (!populatedClasses.includes(cls)) populatedClasses.push(cls);
+          }
+          placeholderClasses.push(...fallbackForMissing.placeholderClasses);
+          dbStudentCount += fallbackForMissing.realStudentCount;
+          mergedOptions.push(...fallbackForMissing.options);
+        }
+
+        rosterInfo = {
+          options: mergedOptions.slice(0, 500),
+          populatedClasses,
+          placeholderClasses,
+          realStudentCount: fromAttachedRosters.studentCount + dbStudentCount,
+          rosterSource: dbStudentCount > 0 ? 'campuran' : 'lampiran',
+        };
+      } else {
+        const dbRoster = await buildStudentDropdownOptions(store, workspaceId, targetClasses);
+        rosterInfo = {
+          ...dbRoster,
+          rosterSource: dbRoster.realStudentCount > 0 ? 'database' : 'kosong',
+        };
+      }
 
       let providerUsed: string | undefined;
       let providerModel: string | undefined;
       let aiQuizFields: FormField[] | null = null;
       let aiQuizDescription: string | undefined;
 
-      if (args.answerSheetMode !== true && !isExplicitToolCall && adapters && env) {
+      const hasBlueprintStructure = Boolean(
+        mergedBlueprint && (mergedBlueprint.questionCount > 0 || mergedBlueprint.sections.length > 0)
+      );
+
+      if (args.answerSheetMode !== true && !hasBlueprintStructure && !isExplicitToolCall && adapters && env) {
         const aiQuiz = await generateCustomFormFieldsWithAi({
           store,
           adapters,
@@ -3151,15 +3297,28 @@ export async function executeTier1Tool(params: {
         }
       }
 
+      const rubricSections = !aiQuizFields && mergedBlueprint ? mergedBlueprint.sections : [];
+      const findRubricSection = (qNum: number) =>
+        rubricSections.find((sec) => qNum >= sec.startNum && qNum <= sec.endNum);
+
+      const perQuestionRawWeights = !aiQuizFields
+        ? Array.from({ length: questionCount }, (_, idx) => {
+            const sec = findRubricSection(idx + 1);
+            return sec && sec.rawScorePerItem > 0 ? sec.rawScorePerItem : 1;
+          })
+        : [];
+
       const actualQuestionCount = aiQuizFields ? aiQuizFields.length : questionCount;
       const weights = aiQuizFields
         ? aiQuizFields.map((f) => Number(f.points ?? 0))
-        : distributeQuestionPoints(questionCount, totalPointsTarget);
+        : rubricSections.length > 0
+          ? distributeWeightedQuestionPoints(perQuestionRawWeights, totalPointsTarget)
+          : distributeQuestionPoints(questionCount, totalPointsTarget);
       const uniqueWeights = Array.from(new Set(weights));
       const weightSummary =
         uniqueWeights.length === 1
           ? `${uniqueWeights[0]} poin per soal`
-          : `${Math.min(...weights)}-${Math.max(...weights)} poin/soal (total persis ${totalPointsTarget})`;
+          : `${Math.min(...weights)}-${Math.max(...weights)} poin/soal sesuai pedoman (total persis ${totalPointsTarget})`;
 
       const fields: FormField[] = [
         {
@@ -3182,35 +3341,133 @@ export async function executeTier1Tool(params: {
         });
       }
 
-      fields.push({
-        id: 'sec_jawaban',
-        label: aiQuizFields ? 'Soal Pilihan Ganda' : 'Lembar Jawaban Pilihan Ganda',
-        description: aiQuizFields
-          ? `Formulir kuis berisi ${actualQuestionCount} soal beserta bobot total ${totalPointsTarget} poin (${weightSummary}).`
-          : `Lembar jawaban khusus nomor soal (tanpa teks soal). Total ${questionCount} nomor dengan bobot total ${totalPointsTarget} poin (${weightSummary}).`,
-        type: 'section',
-        required: false,
-      });
+      const resolveQuestionAnswerPayload = (
+        qNum: number,
+        qOptions: string[]
+      ): { qType: FormField['type']; validKey: string | string[] | undefined } => {
+        const rawAnswer = getAnswerKeyForQuestion(qNum);
+        if (Array.isArray(rawAnswer)) {
+          const matched = rawAnswer
+            .map((a) => String(a).trim().toUpperCase())
+            .filter((a) => qOptions.some((opt) => opt.toUpperCase() === a));
+          if (matched.length > 1) {
+            return { qType: 'checkbox', validKey: matched };
+          }
+          if (matched.length === 1) {
+            const exactOpt = qOptions.find((opt) => opt.toUpperCase() === matched[0]) ?? matched[0];
+            return { qType: 'radio', validKey: exactOpt };
+          }
+          return { qType: 'radio', validKey: undefined };
+        }
+        if (typeof rawAnswer === 'string' && rawAnswer.trim()) {
+          const upper = rawAnswer.trim().toUpperCase();
+          let exactOpt = qOptions.find((opt) => opt.toUpperCase() === upper);
+          if (!exactOpt && qOptions.includes('Benar') && qOptions.includes('Salah')) {
+            if (upper === 'B') exactOpt = 'Benar';
+            else if (upper === 'S') exactOpt = 'Salah';
+          }
+          return { qType: 'radio', validKey: exactOpt };
+        }
+        return { qType: 'radio', validKey: undefined };
+      };
 
       let filledKeysCount = 0;
+      const sectionBreakdownSummaries: string[] = [];
+
       if (aiQuizFields) {
+        fields.push({
+          id: 'sec_jawaban',
+          label: 'Soal Pilihan Ganda',
+          description: `Formulir kuis berisi ${actualQuestionCount} soal beserta bobot total ${totalPointsTarget} poin (${weightSummary}).`,
+          type: 'section',
+          required: false,
+        });
         for (const qField of aiQuizFields) {
           if (qField.answerKey) filledKeysCount += 1;
           fields.push(qField);
         }
+      } else if (rubricSections.length > 0) {
+        type SectionBlock = {
+          title: string;
+          options: string[];
+          questionNumbers: number[];
+        };
+        const blocks: SectionBlock[] = [];
+        for (let i = 1; i <= questionCount; i += 1) {
+          const matched = findRubricSection(i);
+          const blockTitle = matched ? matched.title : 'Pilihan Ganda';
+          const blockOptions = matched ? matched.options : choiceLetters;
+          const prev = blocks[blocks.length - 1];
+          if (
+            prev &&
+            prev.title === blockTitle &&
+            prev.options.join('|') === blockOptions.join('|')
+          ) {
+            prev.questionNumbers.push(i);
+          } else {
+            blocks.push({
+              title: blockTitle,
+              options: blockOptions,
+              questionNumbers: [i],
+            });
+          }
+        }
+
+        blocks.forEach((blk, blkIdx) => {
+          const startQ = blk.questionNumbers[0]!;
+          const endQ = blk.questionNumbers[blk.questionNumbers.length - 1]!;
+          const blkWeights = blk.questionNumbers.map((qNum) => weights[qNum - 1] ?? 0);
+          const subtotal = Math.round(blkWeights.reduce((sum, w) => sum + w, 0) * 100) / 100;
+          const uniqBlkWeights = Array.from(new Set(blkWeights));
+          const perItemTxt =
+            uniqBlkWeights.length === 1
+              ? `${uniqBlkWeights[0]} poin/soal`
+              : `${Math.min(...uniqBlkWeights)}-${Math.max(...uniqBlkWeights)} poin/soal`;
+
+          fields.push({
+            id: `sec_bagian_${blkIdx + 1}`,
+            label: `Bagian ${blkIdx + 1}: ${blk.title}`,
+            description: `Nomor ${startQ}-${endQ} (${blk.questionNumbers.length} soal, ${perItemTxt}, total ${subtotal} poin).`,
+            type: 'section',
+            required: false,
+          });
+          sectionBreakdownSummaries.push(
+            `${blk.title} No. ${startQ}-${endQ} (${blk.questionNumbers.length} x ${uniqBlkWeights[0] ?? perItemTxt} = ${subtotal} poin)`
+          );
+
+          for (const qNum of blk.questionNumbers) {
+            const { qType, validKey } = resolveQuestionAnswerPayload(qNum, blk.options);
+            if (validKey !== undefined) filledKeysCount += 1;
+            fields.push({
+              id: `q_${qNum}`,
+              label: `Nomor ${qNum}`,
+              type: qType,
+              required: true,
+              options: [...blk.options],
+              points: weights[qNum - 1],
+              ...(validKey !== undefined ? { answerKey: validKey } : {}),
+            });
+          }
+        });
       } else {
+        fields.push({
+          id: 'sec_jawaban',
+          label: 'Lembar Jawaban Pilihan Ganda',
+          description: `Lembar jawaban khusus nomor soal (tanpa teks soal). Total ${questionCount} nomor dengan bobot total ${totalPointsTarget} poin (${weightSummary}).`,
+          type: 'section',
+          required: false,
+        });
         for (let i = 1; i <= questionCount; i++) {
-          const keyChoice = keyMap.get(i);
-          const validKey = keyChoice && choiceLetters.includes(keyChoice) ? keyChoice : undefined;
-          if (validKey) filledKeysCount += 1;
+          const { qType, validKey } = resolveQuestionAnswerPayload(i, choiceLetters);
+          if (validKey !== undefined) filledKeysCount += 1;
           fields.push({
             id: `q_${i}`,
             label: `Nomor ${i}`,
-            type: 'radio',
+            type: qType,
             required: true,
             options: [...choiceLetters],
             points: weights[i - 1],
-            ...(validKey ? { answerKey: validKey } : {}),
+            ...(validKey !== undefined ? { answerKey: validKey } : {}),
           });
         }
       }
@@ -3247,26 +3504,39 @@ export async function executeTier1Tool(params: {
         purpose: 'quiz',
         questionCount: actualQuestionCount,
         totalPointsTarget,
+        rosterSource: rosterInfo.rosterSource,
+        filledKeysCount,
       });
 
       const classDetail =
-        rosterInfo.populatedClasses.length > 0 && rosterInfo.placeholderClasses.length > 0
-          ? `${rosterInfo.realStudentCount} siswa dari kelas ${rosterInfo.populatedClasses.join(', ')}, ditambah contoh format (8X01 NAMA PANJANG) untuk kelas ${rosterInfo.placeholderClasses.join(', ')} yang datanya belum diisi di menu Siswa & Kelas`
-          : rosterInfo.populatedClasses.length > 0
-            ? `${rosterInfo.realStudentCount} siswa aktif dari kelas ${rosterInfo.populatedClasses.join(', ')}`
-            : `contoh daftar nama (${rosterInfo.options.slice(0, 2).join(', ')}) karena daftar siswa kelas ${rosterInfo.placeholderClasses.join(', ') || 'terkait'} belum terdaftar di Siswa & Kelas`;
+        rosterInfo.rosterSource === 'lampiran'
+          ? `${rosterInfo.realStudentCount} siswa dari berkas lampiran untuk kelas ${rosterInfo.populatedClasses.join(', ')}`
+          : rosterInfo.rosterSource === 'campuran'
+            ? rosterInfo.placeholderClasses.length > 0
+              ? `${rosterInfo.realStudentCount} siswa (berkas lampiran & data kelas) untuk ${rosterInfo.populatedClasses.join(', ')}, ditambah contoh format untuk kelas ${rosterInfo.placeholderClasses.join(', ')}`
+              : `${rosterInfo.realStudentCount} siswa (berkas lampiran & data kelas) untuk ${rosterInfo.populatedClasses.join(', ')}`
+            : rosterInfo.populatedClasses.length > 0 && rosterInfo.placeholderClasses.length > 0
+              ? `${rosterInfo.realStudentCount} siswa dari kelas ${rosterInfo.populatedClasses.join(', ')}, ditambah contoh format (8X01 NAMA PANJANG) untuk kelas ${rosterInfo.placeholderClasses.join(', ')} yang datanya belum diisi di menu Siswa & Kelas`
+              : rosterInfo.populatedClasses.length > 0
+                ? `${rosterInfo.realStudentCount} siswa aktif dari kelas ${rosterInfo.populatedClasses.join(', ')}`
+                : `contoh daftar nama (${rosterInfo.options.slice(0, 2).join(', ')}) karena daftar siswa kelas ${rosterInfo.placeholderClasses.join(', ') || 'terkait'} belum terdaftar di Siswa & Kelas`;
 
       const keyDetail =
         filledKeysCount > 0
           ? `${filledKeysCount} dari ${actualQuestionCount} kunci jawaban sudah terisi.`
           : `Kunci jawaban masih kosong (0/${actualQuestionCount}) agar bisa Ibu lengkapi lewat Formulir Siswa atau perintah "Isi kunci jawaban formulir ${created.title}: 1.A 2.B ...".`;
 
+      const rubricLine =
+        sectionBreakdownSummaries.length > 0
+          ? `- Rincian bagian & pembobotan: ${sectionBreakdownSummaries.join('; ')} (total persis ${totalPointsTarget} poin).\n`
+          : `- Susunan: ${actualQuestionCount} nomor (${choiceLetters[0]}-${choiceLetters[choiceLetters.length - 1]})${aiQuizFields ? ' lengkap dengan teks soal' : ' tanpa teks soal'}, dengan pembobotan ${weightSummary} (total persis ${totalPointsTarget} poin).\n`;
+
       return {
         ok: true,
         reply: sanitizeCopilotMarkdown(
           `Draf ${aiQuizFields ? 'formulir kuis' : 'lembar jawaban'} "${created.title}" berhasil dibuat di menu Formulir Siswa${providerUsed ? ` (${providerUsed})` : ''}.\n\n` +
           `- Pilihan nama awal: ${classDetail}.\n` +
-          `- Susunan: ${actualQuestionCount} nomor (${choiceLetters[0]}-${choiceLetters[choiceLetters.length - 1]})${aiQuizFields ? ' lengkap dengan teks soal' : ' tanpa teks soal'}, dengan pembobotan ${weightSummary} (total persis ${totalPointsTarget} poin).\n` +
+          rubricLine +
           `- Kunci jawaban: ${keyDetail}\n\n` +
           'Ibu juga bisa langsung menulis perintah lanjutan seperti mengubah jumlah soal atau menyuntingnya di menu Formulir Siswa.'
         ),

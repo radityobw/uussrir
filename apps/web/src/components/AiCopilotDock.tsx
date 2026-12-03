@@ -378,6 +378,38 @@ function getFriendlyActionTitle(toolName: string): string {
       return 'Buat cadangan data terenkripsi';
     case 'purge_public_cache':
       return 'Segarkan cache halaman publik';
+    case 'create_form':
+      return 'Buat formulir & lembar jawaban';
+    case 'update_form':
+      return 'Perbarui isi formulir siswa';
+    case 'create_assessment':
+      return 'Buat paket kuis atau ujian';
+    case 'update_assessment':
+      return 'Perbarui paket kuis atau ujian';
+    case 'create_rpm':
+      return 'Susun draf Rencana Ajar (RPM)';
+    case 'update_rpm':
+      return 'Perbarui isi Rencana Ajar (RPM)';
+    case 'create_word_document':
+      return 'Buat Dokumen Word baru';
+    case 'update_rpm_word_document':
+      return 'Perbarui isi Dokumen Word';
+    case 'create_material':
+      return 'Tambahkan bahan ajar baru';
+    case 'create_class':
+      return 'Tambahkan data kelas baru';
+    case 'create_student':
+      return 'Tambahkan data siswa baru';
+    case 'create_folder':
+      return 'Buat folder bahan ajar';
+    case 'create_announcement':
+      return 'Buat pengumuman kelas';
+    case 'create_academic_calendar':
+      return 'Buat kalender akademik tahunan';
+    case 'add_calendar_event':
+      return 'Tambahkan agenda kalender';
+    case 'create_manual_grade':
+      return 'Catat nilai manual siswa';
     case 'bulk_delete':
       return 'Pindahkan beberapa item ke Tempat Sampah';
     default:
@@ -2002,9 +2034,30 @@ export function AiCopilotDock({
                   : 'mr-2 border border-[#E2D9C8] bg-[#FAF8F5] text-[#1E293B]'
               }`}
             >
-              {msg.tierBadge && (
-                <div className="mb-1 inline-block rounded bg-[#F6E8D2] px-2 py-0.5 text-[11px] font-bold text-[#0D3B66]">
-                  {msg.tierBadge}
+              {msg.role === 'assistant' && (msg.tierBadge || msg.text) && (
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  {msg.tierBadge ? (
+                    <span className="inline-block rounded bg-[#F6E8D2] px-2 py-0.5 text-[11px] font-bold text-[#0D3B66]">
+                      {msg.tierBadge}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  {msg.text && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMessage(msg.id, msg.text)}
+                      aria-label="Salin teks jawaban dari atas"
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#E2D9C8] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0D3B66] transition-colors hover:border-[#0D3B66]/40 hover:bg-[#F6E8D2]/50"
+                    >
+                      {copiedMessageId === msg.id ? (
+                        <Check className="h-3 w-3 shrink-0 text-[#5F8F72]" />
+                      ) : (
+                        <Copy className="h-3 w-3 shrink-0 text-[#0D3B66]" />
+                      )}
+                      <span>{copiedMessageId === msg.id ? 'Disalin' : 'Salin'}</span>
+                    </button>
+                  )}
                 </div>
               )}
 

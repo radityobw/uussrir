@@ -393,8 +393,37 @@ export function distributeQuestionPoints(questionCount: number, totalPoints = 10
 }
 
 /**
- * Parses teacher answer keys from numbered pairs (e.g., `1.A 2.C 3) B`) or
- * sequential letters (e.g., `A, C, B, D` or `ACBD`), returning 1-indexed keys.
+ * Distributes `totalPoints` proportionally across `rawWeights` using integer-cent
+ * largest-remainder rounding so the total sum always equals `totalPoints` exactly
+ * (e.g., 15x1 + 10x2 + 5x1 -> 15x2.5 + 10x5 + 5x2.5 = 100).
+ */
+export function distributeWeightedQuestionPoints(rawWeights: number[], totalPoints = 100): number[] {
+  if (!Array.isArray(rawWeights) || rawWeights.length === 0) return [];
+  const sanitized = rawWeights.map((w) => (typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 1));
+  const rawSum = sanitized.reduce((s, w) => s + w, 0);
+  if (rawSum <= 0) return distributeQuestionPoints(sanitized.length, totalPoints);
+
+  const totalCents = Math.round(Math.max(1, totalPoints) * 100);
+  const exactCents = sanitized.map((w) => (w / rawSum) * totalCents);
+  const flooredCents = exactCents.map((c) => Math.floor(c));
+  const remainderCents = totalCents - flooredCents.reduce((s, c) => s + c, 0);
+
+  if (remainderCents > 0) {
+    const order = exactCents
+      .map((val, idx) => ({ idx, frac: val - flooredCents[idx]! }))
+      .sort((a, b) => b.frac - a.frac || a.idx - b.idx);
+    for (let i = 0; i < remainderCents; i++) {
+      const targetIdx = order[i % order.length]!.idx;
+      flooredCents[targetIdx] = (flooredCents[targetIdx] ?? 0) + 1;
+    }
+  }
+
+  return flooredCents.map((cents) => Math.round(cents) / 100);
+}
+
+/**
+ * Parses teacher answer keys from numbered pairs (e.g., `1.A 2.C 3) B`,
+ * Markdown/Word tables `| 1 | D | 11 | A |`), or sequential letters (`A, C, B, D`).
  */
 export function parseAnswerKeyText(raw: string, allowedOptions?: string[]): Record<number, string> {
   const result: Record<number, string> = {};
@@ -418,7 +447,7 @@ export function parseAnswerKeyText(raw: string, allowedOptions?: string[]): Reco
     return upper;
   };
 
-  const numberedRx = /\b(\d{1,3})\s*(?:[.):=\-]|\s+)\s*([A-Ea-e])(?![A-Za-z0-9])/g;
+  const numberedRx = /(?:^|[\s|,;])(\d{1,3})\s*(?:[.):=\-|\t]|\s+)\s*([A-Ea-e])(?=$|[\s|,;.)\]])/g;
   for (const match of trimmed.matchAll(numberedRx)) {
     const num = Number(match[1]);
     if (!Number.isInteger(num) || num < 1 || num > 300) continue;

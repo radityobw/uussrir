@@ -1,22 +1,44 @@
 import { inflateRawSync, inflateSync } from 'node:zlib';
 import type { AdapterRegistry, ByokMediaPart } from '@uussrir/adapters/worker';
 import {
+  parseAllXlsxSheets,
   parseCsvTable,
   parseSpreadsheetXmlTable,
-  parseStudentSpreadsheetBuffer,
   pseudonymizeStudentText,
   sanitizeCopilotMarkdown,
 } from '@uussrir/validators';
 import { extractHtmlFromDocxBytes } from '../exporters/docx-importer.js';
 import type { WorkspaceStore } from '../store/types.js';
 
-export const MAX_ATTACHMENT_READ_BYTES = 6 * 1024 * 1024;
+export const MAX_ATTACHMENT_READ_BYTES = 10 * 1024 * 1024;
 export const MAX_MEDIA_PART_BYTES = 4 * 1024 * 1024;
 export const MAX_TOTAL_MEDIA_BYTES = 6 * 1024 * 1024;
 export const MAX_CHARS_PER_FILE = 12_000;
 export const MAX_TOTAL_ATTACHMENT_CHARS = 24_000;
 const MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES = 4 * 1024 * 1024;
 const MAX_ZIP_BOMB_RATIO = 100;
+
+export interface ParsedClassRosterSection {
+  classCode: string;
+  academicYear: string | null;
+  students: Array<{ serial: number; fullName: string }>;
+}
+
+export interface ParsedRubricSection {
+  title: string;
+  kind: 'pg' | 'pg_kompleks' | 'true_false' | 'other';
+  startNum: number;
+  endNum: number;
+  rawScorePerItem: number;
+  options: string[];
+}
+
+export interface ParsedAssessmentBlueprint {
+  questionCount: number;
+  answerKeys: Record<number, string | string[]>;
+  sections: ParsedRubricSection[];
+  rawMaxScore: number | null;
+}
 
 export interface CopilotAttachmentInput {
   fileId?: string;
@@ -42,6 +64,8 @@ export interface ExtractedAttachmentsBundle {
   mediaParts: ByokMediaPart[];
   fileIds: string[];
   readableCount: number;
+  parsedRosters: ParsedClassRosterSection[];
+  assessmentBlueprint: ParsedAssessmentBlueprint | null;
 }
 
 function stripForbiddenChars(raw: string): string {
@@ -223,18 +247,496 @@ function extractPptxText(bytes: Uint8Array): string {
   return slidesOut.join('\n\n');
 }
 
-function extractSpreadsheetFallbackText(bytes: Uint8Array, filename: string): string {
-  try {
-    const parsed = parseStudentSpreadsheetBuffer(bytes, filename);
-    const lines = [parsed.headers.join(' | '), ...parsed.rows.map((r) => r.join(' | '))];
-    return lines.filter((l) => l.replace(/\|/g, '').trim().length > 0).join('\n');
-  } catch (err) {
-    void err;
+function parseClassHeadingFromText(raw: string): string | null {
+  const upper = raw.toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!upper) return null;
+  if (/(?:WALI\s+KELAS|KEPALA|KETUA|MENGETAHUI|LAKI-LAKI|PEREMPUAN|PINDAHAN|REKAP)/.test(upper)) {
+    return null;
+  }
+  const m = upper.match(/(?:^|\bKELAS\s+)(VIII|VII|IX|[789])\s*[-.]?\s*([A-Z])(?:\b|$)/);
+  if (!m) return null;
+  const grade = m[1] === 'VII' ? '7' : m[1] === 'VIII' ? '8' : m[1] === 'IX' ? '9' : m[1];
+  return `${grade}${m[2]}`;
+}
+
+function parseAcademicYearFromText(raw: string): string | null {
+  const m = raw.match(/(20\d{2})\s*[-/\s]?\s*(20\d{2})/);
+  if (!m) return null;
+  const y1 = Number(m[1]);
+  const y2 = Number(m[2]);
+  if (y2 !== y1 + 1) return null;
+  return `${m[1]}-${m[2]}`;
+}
+
+function isRosterStopRow(joinedUpper: string): boolean {
+  return /\b(?:LAKI-LAKI|PEREMPUAN|MENGETAHUI|KEPALA\s+SMP|KETUA\s+MURID|WALI\s+KELAS|NIP\.?|PINDAHAN|REKAP\s+ABSEN|JUMLAH\s+(?:SISWA|LAKI|PEREMPUAN|TOTAL))\b/.test(
+    joinedUpper
+  );
+}
+
+/**
+ * Extracts structured student rosters grouped by class and academic year from
+ * multi-sheet XLSX tables or CSV attendance sheets (local processing only).
+ */
+export function extractClassRostersFromTables(
+  tables: Array<{ label?: string; rows: string[][] }>
+): ParsedClassRosterSection[] {
+  const sections: ParsedClassRosterSection[] = [];
+
+  for (const table of tables) {
+    const labelClass = table.label ? parseClassHeadingFromText(table.label) : null;
+    const labelYear = table.label ? parseAcademicYearFromText(table.label) : null;
+
+    let currentClass: string | null = labelClass;
+    let currentYear: string | null = labelYear;
+    let inTable = false;
+    let nameColIdx = -1;
+    let noColIdx = -1;
+    let activeStudents: Array<{ serial: number; fullName: string }> = [];
+    let seenNames = new Set<string>();
+
+    const flushActiveSection = () => {
+      if (currentClass && activeStudents.length > 0) {
+        sections.push({
+          classCode: currentClass,
+          academicYear: currentYear,
+          students: activeStudents,
+        });
+      }
+      activeStudents = [];
+      seenNames = new Set<string>();
+      inTable = false;
+      nameColIdx = -1;
+      noColIdx = -1;
+    };
+
+    for (const row of table.rows) {
+      const cells = row.map((c) => stripForbiddenChars(String(c ?? '')).replace(/\s+/g, ' ').trim());
+      const nonEmpty = cells.filter(Boolean);
+      if (nonEmpty.length === 0) continue;
+
+      const firstCell = cells[0] ?? '';
+      const leadJoined = cells.slice(0, 12).filter(Boolean).join(' ');
+      const leadUpper = leadJoined.toUpperCase();
+
+      if (isRosterStopRow(leadUpper)) {
+        if (inTable && activeStudents.length > 0) {
+          flushActiveSection();
+        } else {
+          inTable = false;
+          nameColIdx = -1;
+          noColIdx = -1;
+        }
+        continue;
+      }
+
+      const detectedClass =
+        parseClassHeadingFromText(firstCell) ??
+        (nonEmpty.length <= 4 ? parseClassHeadingFromText(leadUpper) : null);
+      if (detectedClass && !/^\d+$/.test(firstCell)) {
+        if (currentClass && activeStudents.length > 0) {
+          flushActiveSection();
+          currentYear = labelYear ?? null;
+        }
+        currentClass = detectedClass;
+        const inlineYear = parseAcademicYearFromText(leadUpper);
+        if (inlineYear) {
+          currentYear = inlineYear;
+        } else if (labelYear && !currentYear) {
+          currentYear = labelYear;
+        }
+        inTable = false;
+        nameColIdx = -1;
+        noColIdx = -1;
+        continue;
+      }
+
+      const detectedYear = parseAcademicYearFromText(leadUpper);
+      if (
+        detectedYear &&
+        (/(?:TAHUN|PELAJARAN|AJARAN|SEMESTER|BULAN)/.test(leadUpper) || nonEmpty.length <= 3)
+      ) {
+        currentYear = detectedYear;
+        continue;
+      }
+
+      const upperCells = cells.map((c) => c.toUpperCase());
+      const foundNameIdx = upperCells.findIndex(
+        (c) =>
+          c === 'NAMA SISWA' ||
+          c === 'NAMA PESERTA DIDIK' ||
+          c === 'NAMA LENGKAP' ||
+          c === 'NAMA PESERTA' ||
+          c === 'NAMA MURID' ||
+          c === 'NAMA'
+      );
+      if (foundNameIdx >= 0 && currentClass) {
+        if (activeStudents.length > 0) {
+          flushActiveSection();
+        }
+        nameColIdx = foundNameIdx;
+        const foundNoIdx = upperCells.findIndex(
+          (c, idx) => idx < nameColIdx && (c === 'NO' || c === 'NO.' || c === 'NO URUT' || c === 'ABSEN')
+        );
+        noColIdx = foundNoIdx >= 0 ? foundNoIdx : 0;
+        inTable = true;
+        continue;
+      }
+
+      if (!inTable && currentClass && /^\d{1,2}$/.test(firstCell)) {
+        let guessedNameCol = -1;
+        const maxScan = Math.min(4, cells.length - 1);
+        for (let idx = 1; idx <= maxScan; idx += 1) {
+          const val = (cells[idx] ?? '').trim().toUpperCase();
+          if (
+            val.length >= 4 &&
+            /^[A-Z][A-Z\s'.-]{3,}$/.test(val) &&
+            !/^(?:KUNCI|BENAR|SALAH|PILIHAN|SKOR|NILAI|PEDOMAN|JAWABAN|NOMOR|KELAS)\b/.test(val)
+          ) {
+            guessedNameCol = idx;
+            break;
+          }
+        }
+        if (guessedNameCol >= 0) {
+          noColIdx = 0;
+          nameColIdx = guessedNameCol;
+          inTable = true;
+        }
+      }
+
+      if (!inTable || !currentClass || nameColIdx < 0) continue;
+
+      const rawName = (cells[nameColIdx] ?? '').trim();
+      if (!rawName || rawName.length < 2) continue;
+      const upperName = rawName.toUpperCase();
+      if (
+        upperName === 'NAMA' ||
+        upperName === 'NAMA SISWA' ||
+        upperName === 'L' ||
+        upperName === 'P' ||
+        /^\d+$/.test(upperName) ||
+        !/[A-Z]{2,}/.test(upperName)
+      ) {
+        continue;
+      }
+
+      const rawNo = (noColIdx >= 0 ? cells[noColIdx] : cells[0])?.trim() ?? '';
+      const parsedNo = /^\d{1,2}$/.test(rawNo) ? Number(rawNo) : activeStudents.length + 1;
+      if (parsedNo <= 0 || parsedNo > 99) continue;
+      if (seenNames.has(upperName)) continue;
+
+      seenNames.add(upperName);
+      activeStudents.push({
+        serial: parsedNo,
+        fullName: upperName,
+      });
+    }
+
+    flushActiveSection();
   }
 
-  // Fallback for single-row spreadsheets or non-standard workbook XML
-  const buf = Buffer.from(bytes);
-  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+  return sections;
+}
+
+/**
+ * Formats extracted student rosters into `8E01 NAMA LENGKAP` dropdown entries for target classes.
+ */
+export function resolveRosterDropdownFromSections(
+  sections: ParsedClassRosterSection[],
+  targetClasses: string[],
+  preferredYear?: string | null
+): {
+  options: string[];
+  populatedClasses: string[];
+  missingClasses: string[];
+  studentCount: number;
+} {
+  const normYear = preferredYear ? parseAcademicYearFromText(preferredYear) : null;
+  const pickBestSection = (classCode: string): ParsedClassRosterSection | null => {
+    const candidates = sections.filter(
+      (s) => s.classCode.toUpperCase() === classCode.toUpperCase() && s.students.length > 0
+    );
+    if (candidates.length === 0) return null;
+    if (normYear) {
+      const yearMatched = candidates.filter((s) => s.academicYear === normYear);
+      if (yearMatched.length > 0) return yearMatched[yearMatched.length - 1]!;
+    }
+    return candidates[candidates.length - 1]!;
+  };
+
+  const orderedTargets =
+    targetClasses.length > 0
+      ? targetClasses.map((c) => c.replace(/^kelas\s+/i, '').trim().toUpperCase()).filter(Boolean)
+      : Array.from(new Set(sections.map((s) => s.classCode.toUpperCase())));
+
+  const options: string[] = [];
+  const populatedClasses: string[] = [];
+  const missingClasses: string[] = [];
+  let studentCount = 0;
+
+  for (const code of orderedTargets) {
+    const matched = pickBestSection(code);
+    if (!matched) {
+      missingClasses.push(code);
+      continue;
+    }
+    populatedClasses.push(code);
+    const sorted = [...matched.students].sort((a, b) => a.serial - b.serial);
+    for (const st of sorted) {
+      options.push(`${code}${String(st.serial).padStart(2, '0')} ${st.fullName}`);
+      studentCount += 1;
+    }
+  }
+
+  return {
+    options: options.slice(0, 500),
+    populatedClasses,
+    missingClasses,
+    studentCount,
+  };
+}
+
+function parseLocalizedNumber(raw: string): number {
+  const cleaned = raw.replace(',', '.').trim();
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num > 0 ? num : 1;
+}
+
+/**
+ * Extracts answer keys and weighted scoring sections (Pilihan Ganda, PG Kompleks,
+ * Benar-Salah, etc.) from Kunci Jawaban and Pedoman Penilaian text or DOCX/PDF documents.
+ */
+export function extractAssessmentBlueprintFromText(rawText: string): ParsedAssessmentBlueprint | null {
+  const normalized = stripForbiddenChars(rawText ?? '').trim();
+  if (!normalized) return null;
+
+  const hasKeyOrRubricCue =
+    /(?:KUNCI\s+JAWABAN|PEDOMAN\s+PENILAIAN|PILIHAN\s+GANDA|BENAR\s*[-\s/]+\s*SALAH)/i.test(normalized);
+  if (!hasKeyOrRubricCue && /\b(?:DAFTAR\s+HADIR|LAKI-LAKI|PEREMPUAN|NISN)\b/i.test(normalized)) {
+    return null;
+  }
+
+  const sanitizedForKeys = normalized
+    .replace(/\b(?:KELAS|KLS)\s*(?:VII|VIII|IX|[789])\s*[A-Za-z]?\b/gi, ' ')
+    .replace(/\b(?:NIP|NIS|NISN)\.?\s*[:=]?\s*\d+/gi, ' ');
+
+  const upperDoc = sanitizedForKeys.toUpperCase();
+  const kunciIdx = upperDoc.search(/\bKUNCI\s+JAWABAN\b/);
+  let standalonePedomanIdx = -1;
+  for (const pm of upperDoc.matchAll(/\bPEDOMAN\s+PENILAIAN\b/g)) {
+    if (typeof pm.index !== 'number') continue;
+    const prefix15 = upperDoc.slice(Math.max(0, pm.index - 15), pm.index);
+    if (!/(?:DAN|&|\/)\s*$/.test(prefix15) && pm.index > (kunciIdx >= 0 ? kunciIdx + 30 : -1)) {
+      standalonePedomanIdx = pm.index;
+      break;
+    }
+  }
+  const searchAfter = kunciIdx >= 0 ? kunciIdx + 20 : 0;
+  const relRubric = upperDoc.slice(searchAfter).search(/\bPILIHAN\s+GANDA\s*[:(]/);
+  const fallbackRubricIdx = standalonePedomanIdx < 0 && relRubric >= 0 ? searchAfter + relRubric : -1;
+
+  const keySliceEnd =
+    standalonePedomanIdx > kunciIdx
+      ? standalonePedomanIdx
+      : fallbackRubricIdx > kunciIdx
+        ? fallbackRubricIdx
+        : sanitizedForKeys.length;
+  const keySlice = sanitizedForKeys.slice(kunciIdx >= 0 ? kunciIdx : 0, keySliceEnd);
+
+  const answerKeys: Record<number, string | string[]> = {};
+
+  const multiPairRx =
+    /(?:^|[\s|,;])(\d{1,3})\s*(?:[.):=\-|\t]|\s+)\s*([A-Ea-e](?:\s*[,/&+]\s*[A-Ea-e])+)(?=$|[\s|,;.)\]])/g;
+  for (const m of keySlice.matchAll(multiPairRx)) {
+    const num = Number(m[1]);
+    if (!Number.isInteger(num) || num < 1 || num > 300) continue;
+    const parts = Array.from(
+      new Set(
+        m[2]
+          .split(/[,/&+\s]+/)
+          .map((s) => s.trim().toUpperCase())
+          .filter((s) => /^[A-E]$/.test(s))
+      )
+    );
+    if (parts.length > 1) {
+      answerKeys[num] = parts;
+    } else if (parts.length === 1) {
+      answerKeys[num] = parts[0]!;
+    }
+  }
+
+  const singlePairRx = /(?:^|[\s|,;])(\d{1,3})\s*(?:[.):=\-|\t]|\s+)\s*([A-Ea-e])(?=$|[\s|,;.)\]])/g;
+  for (const m of keySlice.matchAll(singlePairRx)) {
+    const num = Number(m[1]);
+    if (!Number.isInteger(num) || num < 1 || num > 300) continue;
+    if (answerKeys[num] !== undefined) continue;
+    answerKeys[num] = m[2]!.toUpperCase();
+  }
+
+  const normUpper = normalized.toUpperCase();
+  const normKunciIdx = normUpper.search(/\bKUNCI\s+JAWABAN\b/);
+  let normPedomanIdx = -1;
+  for (const pm of normUpper.matchAll(/\bPEDOMAN\s+PENILAIAN\b/g)) {
+    if (typeof pm.index !== 'number') continue;
+    const prefix15 = normUpper.slice(Math.max(0, pm.index - 15), pm.index);
+    if (!/(?:DAN|&|\/)\s*$/.test(prefix15) && pm.index > (normKunciIdx >= 0 ? normKunciIdx + 30 : -1)) {
+      normPedomanIdx = pm.index;
+      break;
+    }
+  }
+  const pedomanSlice = normPedomanIdx >= 0 ? normalized.slice(normPedomanIdx) : normalized;
+  const sections: ParsedRubricSection[] = [];
+  const headingRx =
+    /\b(PILIHAN\s+GANDA\s+KOMPLEKS|PILIHAN\s+GANDA|BENAR\s*(?:-|\/|ATAU|\s+)\s*SALAH|TRUE\s*(?:-|\/|\s+)\s*FALSE|MENJODOHKAN|ISIAN\s+SINGKAT|URAIAN|ESSAY)\b/gi;
+  const headingHits: Array<{ rawHeading: string; index: number }> = [];
+  for (const hm of pedomanSlice.matchAll(headingRx)) {
+    if (typeof hm.index === 'number') {
+      headingHits.push({ rawHeading: hm[1]!, index: hm.index });
+    }
+  }
+
+  for (let i = 0; i < headingHits.length; i += 1) {
+    const hit = headingHits[i]!;
+    const prevSlice = pedomanSlice.slice(Math.max(0, hit.index - 24), hit.index).toUpperCase();
+    if (/(?:SKOR\s+MAX|NILAI\s+AKHIR|\+)\s*$/.test(prevSlice)) continue;
+
+    const nextIdx = i + 1 < headingHits.length ? headingHits[i + 1]!.index : pedomanSlice.length;
+    const stopFooter = pedomanSlice.slice(hit.index, nextIdx).search(/\b(?:NILAI\s+AKHIR|CATATAN\s+PENTING)\b/i);
+    const blockEnd = stopFooter > 0 ? hit.index + stopFooter : nextIdx;
+    const block = pedomanSlice.slice(hit.index, Math.min(blockEnd, hit.index + 500));
+
+    const rangeMatch = block.match(
+      /(?:NO(?:MOR)?\.?\s*(?:SOAL)?\s*)?(\d{1,3})\s*(?:s\.?\s*d\.?|sampai(?:\s+dengan)?|hingga|\-|to)\s*(\d{1,3})/i
+    );
+    if (!rangeMatch) continue;
+    const startNum = Number(rangeMatch[1]);
+    const endNum = Number(rangeMatch[2]);
+    if (!Number.isInteger(startNum) || !Number.isInteger(endNum) || startNum < 1 || endNum < startNum || endNum > 300) {
+      continue;
+    }
+
+    const itemCount = endNum - startNum + 1;
+    let rawScorePerItem = 1;
+    const blockWithoutMax = block.replace(/SKOR\s+MAX[\s\S]*$/i, '');
+    const perItemScoreMatch = blockWithoutMax.match(
+      /(?:DIBERI\s+|MASING\s*-?\s*MASING\s+)?(?:SKOR|BOBOT|POIN)\s*(?:[:=]|ADALAH|SEBESAR)?\s*(\d+(?:[.,]\d+)?)/i
+    );
+    const multMatch = block.match(/(\d{1,3})\s*[xX×*]\s*(\d+(?:[.,]\d+)?)/);
+
+    if (perItemScoreMatch) {
+      rawScorePerItem = parseLocalizedNumber(perItemScoreMatch[1]!);
+    } else if (multMatch && Number(multMatch[1]) === itemCount) {
+      rawScorePerItem = parseLocalizedNumber(multMatch[2]!);
+    }
+
+    const hUpper = hit.rawHeading.toUpperCase();
+    const kind: ParsedRubricSection['kind'] = hUpper.includes('KOMPLEKS')
+      ? 'pg_kompleks'
+      : hUpper.includes('PILIHAN')
+        ? 'pg'
+        : hUpper.includes('BENAR') || hUpper.includes('TRUE')
+          ? 'true_false'
+          : 'other';
+
+    const title =
+      kind === 'pg_kompleks'
+        ? 'Pilihan Ganda Kompleks'
+        : kind === 'pg'
+          ? 'Pilihan Ganda'
+          : kind === 'true_false'
+            ? 'Benar - Salah'
+            : hit.rawHeading.replace(/\s+/g, ' ').trim();
+
+    let options: string[] = ['A', 'B', 'C', 'D'];
+    if (kind === 'true_false') {
+      const sectionKeys: string[] = [];
+      for (let qNum = startNum; qNum <= endNum; qNum += 1) {
+        const k = answerKeys[qNum];
+        if (typeof k === 'string') sectionKeys.push(k.toUpperCase());
+      }
+      if (sectionKeys.length > 0 && sectionKeys.every((k) => k === 'A' || k === 'B')) {
+        options = ['A', 'B'];
+      } else if (sectionKeys.length > 0 && sectionKeys.every((k) => k === 'B' || k === 'S')) {
+        options = ['B', 'S'];
+      } else {
+        options = ['Benar', 'Salah'];
+      }
+    } else {
+      const hasEKey = Array.from({ length: itemCount }, (_, idx) => answerKeys[startNum + idx]).some((k) =>
+        Array.isArray(k) ? k.includes('E') : k === 'E'
+      );
+      if (hasEKey) options = ['A', 'B', 'C', 'D', 'E'];
+    }
+
+    sections.push({
+      title,
+      kind,
+      startNum,
+      endNum,
+      rawScorePerItem,
+      options,
+    });
+  }
+
+  const maxKeyNum = Object.keys(answerKeys).reduce((max, k) => Math.max(max, Number(k) || 0), 0);
+  const maxSectionEnd = sections.reduce((max, s) => Math.max(max, s.endNum), 0);
+  const questionCount = Math.max(maxKeyNum, maxSectionEnd);
+
+  if (questionCount <= 0 || (Object.keys(answerKeys).length === 0 && sections.length === 0)) {
+    return null;
+  }
+
+  const rawMaxScore =
+    sections.length > 0
+      ? sections.reduce((sum, s) => sum + (s.endNum - s.startNum + 1) * s.rawScorePerItem, 0)
+      : null;
+
+  return {
+    questionCount,
+    answerKeys,
+    sections,
+    rawMaxScore,
+  };
+}
+
+function mergeAssessmentBlueprints(
+  current: ParsedAssessmentBlueprint | null,
+  incoming: ParsedAssessmentBlueprint | null
+): ParsedAssessmentBlueprint | null {
+  if (!current) return incoming;
+  if (!incoming) return current;
+  const mergedKeys: Record<number, string | string[]> = { ...current.answerKeys, ...incoming.answerKeys };
+  const sections = incoming.sections.length > 0 ? incoming.sections : current.sections;
+  const maxKey = Object.keys(mergedKeys).reduce((m, k) => Math.max(m, Number(k) || 0), 0);
+  const maxSec = sections.reduce((m, s) => Math.max(m, s.endNum), 0);
+  const rawMaxScore =
+    sections.length > 0
+      ? sections.reduce((sum, s) => sum + (s.endNum - s.startNum + 1) * s.rawScorePerItem, 0)
+      : incoming.rawMaxScore ?? current.rawMaxScore;
+  return {
+    questionCount: Math.max(maxKey, maxSec, current.questionCount, incoming.questionCount),
+    answerKeys: mergedKeys,
+    sections,
+    rawMaxScore,
+  };
+}
+
+function extractSpreadsheetTables(
+  bytes: Uint8Array,
+  filename: string
+): Array<{ label: string; rows: string[][] }> {
+  const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  if (isZip) {
+    try {
+      const sheets = parseAllXlsxSheets(bytes);
+      if (sheets.length > 0) {
+        return sheets.map((s) => ({ label: s.sheetName, rows: s.rows }));
+      }
+    } catch (err) {
+      void err;
+    }
+
+    const buf = Buffer.from(bytes);
     const entries = listZipEntries(buf);
     const sharedEntry = entries.find((e) => e.name === 'xl/sharedStrings.xml');
     const sharedStrings: string[] = [];
@@ -252,13 +754,15 @@ function extractSpreadsheetFallbackText(bytes: Uint8Array, filename: string): st
     }
     const sheets = entries
       .filter((e) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(e.name))
-      .slice(0, 6);
-    const parts: string[] = [];
-    for (const sh of sheets) {
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+      .slice(0, 30);
+    const out: Array<{ label: string; rows: string[][] }> = [];
+    sheets.forEach((sh, idx) => {
       const xml = readZipEntryUtf8(buf, sh);
-      if (!xml) continue;
-      const rows = xml.match(/<row\b[\s\S]*?<\/row>/gi) ?? [];
-      for (const rowXml of rows.slice(0, 200)) {
+      if (!xml) return;
+      const rowsXml = xml.match(/<row\b[\s\S]*?<\/row>/gi) ?? [];
+      const rows: string[][] = [];
+      for (const rowXml of rowsXml.slice(0, 300)) {
         const cellMatches = rowXml.match(/<c\b[\s\S]*?<\/c>/gi) ?? [];
         const vals: string[] = [];
         for (const cXml of cellMatches) {
@@ -267,29 +771,41 @@ function extractSpreadsheetFallbackText(bytes: Uint8Array, filename: string): st
           if (vMatch) {
             const rawV = decodeXmlEntities(vMatch[1] ?? '').trim();
             if (isShared) {
-              const idx = Number.parseInt(rawV, 10);
-              if (Number.isFinite(idx) && sharedStrings[idx]) vals.push(sharedStrings[idx]);
-            } else if (rawV) {
+              const sIdx = Number.parseInt(rawV, 10);
+              vals.push(Number.isFinite(sIdx) && sharedStrings[sIdx] ? sharedStrings[sIdx] : '');
+            } else {
               vals.push(rawV);
             }
           } else {
             const tMatch = cXml.match(/<t\b[^>]*>([\s\S]*?)<\/t>/i);
-            if (tMatch?.[1]) vals.push(decodeXmlEntities(tMatch[1]));
+            vals.push(tMatch?.[1] ? decodeXmlEntities(tMatch[1]) : '');
           }
         }
-        if (vals.length > 0) parts.push(vals.join(' | '));
+        if (vals.some((v) => v.trim() !== '')) rows.push(vals);
       }
-    }
-    return parts.join('\n');
+      out.push({ label: `Sheet ${idx + 1}`, rows });
+    });
+    return out;
   }
 
   const rawText = new TextDecoder('utf-8').decode(bytes);
   if (/<Workbook\b/i.test(rawText)) {
-    const tbl = parseSpreadsheetXmlTable(rawText);
-    return tbl.map((r) => r.filter(Boolean).join(' | ')).filter(Boolean).join('\n');
+    return [{ label: filename, rows: parseSpreadsheetXmlTable(rawText) }];
   }
-  const csv = parseCsvTable(rawText);
-  return csv.map((r) => r.filter(Boolean).join(' | ')).filter(Boolean).join('\n');
+  return [{ label: filename, rows: parseCsvTable(rawText) }];
+}
+
+function extractSpreadsheetFallbackText(bytes: Uint8Array, filename: string): string {
+  const tables = extractSpreadsheetTables(bytes, filename);
+  const chunks: string[] = [];
+  for (const tbl of tables) {
+    const lines = tbl.rows
+      .map((r) => r.map((c) => c.trim()).filter(Boolean).join(' | '))
+      .filter(Boolean);
+    if (lines.length === 0) continue;
+    chunks.push(tables.length > 1 ? `[Sheet: ${tbl.label}]\n${lines.join('\n')}` : lines.join('\n'));
+  }
+  return chunks.join('\n\n');
 }
 
 function decodeHexToString(hexClean: string, cmap: Map<string, string>): string {
@@ -698,12 +1214,15 @@ export async function extractCopilotAttachmentsContext(params: {
   const items: ExtractedAttachmentItem[] = [];
   const mediaParts: ByokMediaPart[] = [];
   const fileIds: string[] = [];
+  const parsedRosters: ParsedClassRosterSection[] = [];
+  let assessmentBlueprint: ParsedAssessmentBlueprint | null = null;
   let remainingTextBudget = MAX_TOTAL_ATTACHMENT_CHARS;
   let totalMediaBytes = 0;
   let readableCount = 0;
 
   for (const att of params.attachments) {
     const cleanMime = (att.mimeType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+    const ext = att.filename.split('.').pop()?.toLowerCase() ?? '';
     let storedBytes: Uint8Array | null = null;
     let storedExtractedText = '';
 
@@ -719,6 +1238,24 @@ export async function extractCopilotAttachmentsContext(params: {
       }
     }
 
+    const isSpreadsheet =
+      cleanMime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      cleanMime === 'text/csv' ||
+      cleanMime === 'application/csv' ||
+      ext === 'xlsx' ||
+      ext === 'csv';
+
+    let fileRosters: ParsedClassRosterSection[] = [];
+    if (storedBytes && storedBytes.byteLength > 0 && isSpreadsheet) {
+      try {
+        const tables = extractSpreadsheetTables(storedBytes, att.filename);
+        fileRosters = extractClassRostersFromTables(tables);
+        parsedRosters.push(...fileRosters);
+      } catch (err) {
+        void err;
+      }
+    }
+
     const rawBytesExtracted =
       storedBytes && storedBytes.byteLength > 0
         ? extractTextFromAttachmentBytes({
@@ -728,10 +1265,35 @@ export async function extractCopilotAttachmentsContext(params: {
           })
         : '';
 
-    const mergedRawText = [rawBytesExtracted, storedExtractedText, att.extractedTextHint ?? '']
+    const fullUnredactedDocText = [rawBytesExtracted, storedExtractedText, att.extractedTextHint ?? '']
       .map((s) => s.trim())
       .filter(Boolean)
       .join('\n\n');
+
+    let foundBlueprintForFile: ParsedAssessmentBlueprint | null = null;
+    if (fullUnredactedDocText) {
+      if (!isSpreadsheet && /\b(?:DAFTAR\s+HADIR|KELAS\s+(?:VII|VIII|IX|[789]))/i.test(fullUnredactedDocText)) {
+        try {
+          const csvTables = [{ label: att.filename, rows: parseCsvTable(fullUnredactedDocText) }];
+          const textRosters = extractClassRostersFromTables(csvTables);
+          if (textRosters.length > 0) {
+            fileRosters = [...fileRosters, ...textRosters];
+            parsedRosters.push(...textRosters);
+          }
+        } catch (err) {
+          void err;
+        }
+      }
+      foundBlueprintForFile = extractAssessmentBlueprintFromText(fullUnredactedDocText);
+      if (foundBlueprintForFile) {
+        assessmentBlueprint = mergeAssessmentBlueprints(assessmentBlueprint, foundBlueprintForFile);
+      }
+    }
+
+    const mergedRawText =
+      fileRosters.length > 0 && !foundBlueprintForFile
+        ? `Daftar hadir siswa berhasil dibaca secara lokal (${fileRosters.map((r) => `Kelas ${r.classCode}${r.academicYear ? ` ${r.academicYear}` : ''}: ${r.students.length} siswa`).join('; ')}).`
+        : fullUnredactedDocText;
 
     const perFileLimit = Math.min(MAX_CHARS_PER_FILE, Math.max(400, remainingTextBudget));
     const safeExtractedText =
@@ -793,5 +1355,7 @@ export async function extractCopilotAttachmentsContext(params: {
     mediaParts,
     fileIds,
     readableCount,
+    parsedRosters,
+    assessmentBlueprint,
   };
 }

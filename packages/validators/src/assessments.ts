@@ -266,7 +266,7 @@ export const AiChatAttachmentSchema = z.object({
 
 export const AiCopilotChatSchema = z
   .object({
-    message: z.string().trim().max(4000).optional().default(''),
+    message: z.string().trim().max(32000).optional().default(''),
     requestedTool: z.string().trim().max(80).optional(),
     toolArgs: z.record(z.unknown()).optional(),
     activeRoute: z.string().trim().max(120).optional(),

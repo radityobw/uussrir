@@ -42,7 +42,7 @@ export function parseAnswerKeyText(raw: string, allowedOptions?: string[]): Reco
     return upper;
   };
 
-  const numberedRx = /\b(\d{1,3})\s*(?:[.):=\-]|\s+)\s*([A-Ea-e])(?![A-Za-z0-9])/g;
+  const numberedRx = /(?:^|[\s|,;])(\d{1,3})\s*(?:[.):=\-|\t]|\s+)\s*([A-Ea-e])(?=$|[\s|,;.)\]])/g;
   for (const match of trimmed.matchAll(numberedRx)) {
     const num = Number(match[1]);
     if (!Number.isInteger(num) || num < 1 || num > 300) continue;

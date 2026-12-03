@@ -299,6 +299,8 @@ export function registerAiRoutes(
         attachmentContext: attachmentBundle?.combinedTextContext || undefined,
         attachmentMediaParts: attachmentBundle?.mediaParts,
         attachmentFileIds: attachmentBundle?.fileIds,
+        attachmentRosters: attachmentBundle?.parsedRosters,
+        attachmentBlueprint: attachmentBundle?.assessmentBlueprint ?? null,
       });
       if (!outcome.ok) {
         return problemJson(

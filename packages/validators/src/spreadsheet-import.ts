@@ -2,7 +2,7 @@ import { inflateRawSync } from 'node:zlib';
 
 const MAX_SPREADSHEET_BYTES = 5 * 1024 * 1024;
 const MAX_IMPORT_ROWS = 500;
-const MAX_ZIP_ENTRIES = 200;
+const MAX_ZIP_ENTRIES = 300;
 const MAX_INFLATED_TOTAL_BYTES = 20 * 1024 * 1024;
 
 export interface ParsedSpreadsheetResult {
@@ -237,6 +237,7 @@ function extractZipTextEntries(bytes: Uint8Array): Map<string, string> {
 
     const lower = entryName.toLowerCase();
     const isTargetXml =
+      lower === 'xl/workbook.xml' ||
       lower === 'xl/sharedstrings.xml' ||
       (lower.startsWith('xl/worksheets/sheet') && lower.endsWith('.xml'));
     if (!isTargetXml) continue;
@@ -295,25 +296,10 @@ function parseSharedStrings(xml: string | undefined): string[] {
   return items;
 }
 
-export function parseXlsxBuffer(bytes: Uint8Array): string[][] {
-  const entries = extractZipTextEntries(bytes);
-  const sharedKey = [...entries.keys()].find((k) => k.toLowerCase() === 'xl/sharedstrings.xml');
-  const sharedStrings = parseSharedStrings(sharedKey ? entries.get(sharedKey) : undefined);
-
-  const sheetKeys = [...entries.keys()]
-    .filter((k) => k.toLowerCase().startsWith('xl/worksheets/sheet') && k.toLowerCase().endsWith('.xml'))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-
-  const firstSheetKey =
-    sheetKeys.find((k) => k.toLowerCase() === 'xl/worksheets/sheet1.xml') ?? sheetKeys[0];
-  const sheetXml = firstSheetKey ? entries.get(firstSheetKey) : undefined;
-  if (!sheetXml) {
-    throw new Error('Worksheet pertama tidak ditemukan di dalam file Excel (.xlsx).');
-  }
-
+function parseWorksheetXmlRows(sheetXml: string, sharedStrings: string[]): string[][] {
   const rows: string[][] = [];
   const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/gi;
-  const cellRegex = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/gi;
+  const cellRegex = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gi;
 
   let rMatch: RegExpExecArray | null;
   while ((rMatch = rowRegex.exec(sheetXml)) !== null) {
@@ -354,10 +340,64 @@ export function parseXlsxBuffer(bytes: Uint8Array): string[][] {
       colCursor = colIdx + 1;
     }
 
-    rows.push(rowCells);
+    if (rowCells.some((c) => c !== '')) {
+      rows.push(rowCells);
+    }
   }
 
   return rows;
+}
+
+function parseWorkbookSheetNames(workbookXml: string | undefined): string[] {
+  if (!workbookXml) return [];
+  const names: string[] = [];
+  const sheetRx = /<sheet\b([^>]+)\/?>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = sheetRx.exec(workbookXml)) !== null) {
+    const nameMatch = m[1].match(/\bname\s*=\s*["']([^"']+)["']/i);
+    if (nameMatch?.[1]) {
+      names.push(decodeXmlEntities(nameMatch[1]).trim());
+    }
+  }
+  return names;
+}
+
+export function parseAllXlsxSheets(bytes: Uint8Array): Array<{ sheetName: string; rows: string[][] }> {
+  const entries = extractZipTextEntries(bytes);
+  const workbookKey = [...entries.keys()].find((k) => k.toLowerCase() === 'xl/workbook.xml');
+  const sheetNames = parseWorkbookSheetNames(workbookKey ? entries.get(workbookKey) : undefined);
+
+  const sharedKey = [...entries.keys()].find((k) => k.toLowerCase() === 'xl/sharedstrings.xml');
+  const sharedStrings = parseSharedStrings(sharedKey ? entries.get(sharedKey) : undefined);
+
+  const sheetKeys = [...entries.keys()]
+    .filter((k) => k.toLowerCase().startsWith('xl/worksheets/sheet') && k.toLowerCase().endsWith('.xml'))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .slice(0, 30);
+
+  return sheetKeys.map((key, idx) => ({
+    sheetName: sheetNames[idx] || `Sheet ${idx + 1}`,
+    rows: parseWorksheetXmlRows(entries.get(key) ?? '', sharedStrings),
+  }));
+}
+
+export function parseXlsxBuffer(bytes: Uint8Array): string[][] {
+  const entries = extractZipTextEntries(bytes);
+  const sharedKey = [...entries.keys()].find((k) => k.toLowerCase() === 'xl/sharedstrings.xml');
+  const sharedStrings = parseSharedStrings(sharedKey ? entries.get(sharedKey) : undefined);
+
+  const sheetKeys = [...entries.keys()]
+    .filter((k) => k.toLowerCase().startsWith('xl/worksheets/sheet') && k.toLowerCase().endsWith('.xml'))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  const firstSheetKey =
+    sheetKeys.find((k) => k.toLowerCase() === 'xl/worksheets/sheet1.xml') ?? sheetKeys[0];
+  const sheetXml = firstSheetKey ? entries.get(firstSheetKey) : undefined;
+  if (!sheetXml) {
+    throw new Error('Worksheet pertama tidak ditemukan di dalam file Excel (.xlsx).');
+  }
+
+  return parseWorksheetXmlRows(sheetXml, sharedStrings);
 }
 
 export function parseStudentSpreadsheetBuffer(bytes: Uint8Array, filename: string): ParsedSpreadsheetResult {
