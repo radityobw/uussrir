@@ -191,12 +191,20 @@ jobs:
 
           cleanup() {
             rm -f .env.cf.secrets
+            rm -rf /tmp/wrangler-tool
           }
           trap cleanup EXIT
 
+          rm -rf /tmp/wrangler-tool
+          mkdir -p /tmp/wrangler-tool
+          printf '{"name":"wrangler-tool","private":true}\n' > /tmp/wrangler-tool/package.json
+          pnpm --dir /tmp/wrangler-tool add wrangler@4
+          WRANGLER_BIN="/tmp/wrangler-tool/node_modules/.bin/wrangler"
+          "${WRANGLER_BIN}" --version
+
           stage_assets "apps/web/dist" "apps/api-worker/.cf-assets"
 
-          npx --yes wrangler deploy --config apps/api-worker/wrangler.jsonc "${WRANGLER_ENV_ARGS[@]}" \
+          "${WRANGLER_BIN}" deploy --config apps/api-worker/wrangler.jsonc "${WRANGLER_ENV_ARGS[@]}" \
             --var "APP_BASE_URL:${DEPLOYED_APP_URL}" \
             --var "PUBLIC_PORTFOLIO_URL:${DEPLOYED_PORTFOLIO_URL}"
 
@@ -221,7 +229,7 @@ jobs:
           ')"
           if [ "${SECRET_COUNT}" -gt 0 ]; then
             chmod 600 .env.cf.secrets
-            npx --yes wrangler secret bulk .env.cf.secrets --config apps/api-worker/wrangler.jsonc "${WRANGLER_ENV_ARGS[@]}"
+            "${WRANGLER_BIN}" secret bulk .env.cf.secrets --config apps/api-worker/wrangler.jsonc "${WRANGLER_ENV_ARGS[@]}"
             rm -f .env.cf.secrets
           else
             echo "Preserving existing Cloudflare Worker secrets on ${{ steps.target.outputs.app_worker }}."
@@ -230,13 +238,13 @@ jobs:
           VITE_APP_BASE_URL="${DEPLOYED_APP_URL}" VITE_API_BASE_URL="${DEPLOYED_APP_URL}" pnpm --filter @uussrir/portfolio run build
           stage_assets "apps/portfolio/dist" "apps/portfolio/.cf-assets"
 
-          npx --yes wrangler deploy --config apps/portfolio/wrangler.jsonc "${WRANGLER_ENV_ARGS[@]}" \
+          "${WRANGLER_BIN}" deploy --config apps/portfolio/wrangler.jsonc "${WRANGLER_ENV_ARGS[@]}" \
             --var "APP_BASE_URL:${DEPLOYED_APP_URL}"
 
           if [ "${TARGET_ENV}" = "prod" ] && [ -f "apps/files-worker/wrangler.jsonc" ]; then
-            npx --yes wrangler deploy --config apps/files-worker/wrangler.jsonc
+            "${WRANGLER_BIN}" deploy --config apps/files-worker/wrangler.jsonc
             if [ -n "${PROD_FILES_SIGNING_SECRET:-}" ]; then
-              printf '%s' "${PROD_FILES_SIGNING_SECRET}" | npx --yes wrangler secret put FILES_SIGNING_SECRET --config apps/files-worker/wrangler.jsonc
+              printf '%s' "${PROD_FILES_SIGNING_SECRET}" | "${WRANGLER_BIN}" secret put FILES_SIGNING_SECRET --config apps/files-worker/wrangler.jsonc
             else
               echo "Preserving existing FILES_SIGNING_SECRET on files."
             fi
