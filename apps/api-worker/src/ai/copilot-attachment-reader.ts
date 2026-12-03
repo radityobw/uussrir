@@ -1259,10 +1259,10 @@ export async function extractCopilotAttachmentsContext(params: {
     const rawBytesExtracted =
       storedBytes && storedBytes.byteLength > 0
         ? extractTextFromAttachmentBytes({
-            bytes: storedBytes,
-            filename: att.filename,
-            mimeType: cleanMime,
-          })
+          bytes: storedBytes,
+          filename: att.filename,
+          mimeType: cleanMime,
+        })
         : '';
 
     const fullUnredactedDocText = [rawBytesExtracted, storedExtractedText, att.extractedTextHint ?? '']

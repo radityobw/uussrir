@@ -43,6 +43,7 @@ import {
   type StudentItem,
 } from '../lib/api';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
+import { openConfirmDialog, showToast } from '../lib/workspace-feedback';
 import { TabTransition } from './MotionMicro';
 import { PeekRating, ScrubField, SlideCommit } from './WorkspaceMicro';
 import { useEscapeKey } from '../lib/useEscapeKey';
@@ -640,19 +641,30 @@ export function GradebookView() {
   };
 
   const handleDeleteGrade = async (g: GradeEntryDto) => {
-    if (!window.confirm(`Hapus entri nilai "${g.assessmentTitleSnapshot}" milik ${g.studentNameSnapshot}?`)) return;
+    const confirmed = await openConfirmDialog({
+      title: 'Hapus Entri Nilai Siswa?',
+      message: `Entri nilai "${g.assessmentTitleSnapshot}" milik ${g.studentNameSnapshot} akan dihapus dari daftar nilai aktif.`,
+      confirmLabel: 'Ya, Hapus Nilai',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setErrorMsg(null);
     if (offlineMode) {
       setGrades((p) => p.filter((item) => item.id !== g.id));
       setNotice(`Entri nilai ${g.studentNameSnapshot} dihapus (Mode Contoh).`);
+      showToast({ tone: 'info', message: `Entri nilai ${g.studentNameSnapshot} dihapus (Mode Contoh).` });
       return;
     }
     try {
       await deleteGradeApi(g.id);
       setGrades((p) => p.filter((item) => item.id !== g.id));
       setNotice(`Entri nilai "${g.assessmentTitleSnapshot}" milik ${g.studentNameSnapshot} dihapus.`);
+      showToast({ tone: 'success', message: `Entri nilai ${g.studentNameSnapshot} berhasil dihapus.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus entri nilai.');
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus entri nilai.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 

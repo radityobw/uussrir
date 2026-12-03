@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import { openConfirmDialog, openPromptDialog, showToast } from '../lib/workspace-feedback';
 import {
   ArrowUpRight,
   Bell,
@@ -610,7 +611,17 @@ export function StudentsClassesView({
 
   const handleGrantConsent = async (student: StudentItem) => {
     setErrorMsg(null);
-    const guardian = student.guardianName || window.prompt('Nama lengkap orang tua / wali siswa:');
+    const guardian =
+      student.guardianName ||
+      (await openPromptDialog({
+        title: 'Catat Persetujuan Orang Tua / Wali',
+        message: `Masukkan nama lengkap orang tua atau wali dari ${student.fullName} sebelum akun diaktifkan.`,
+        inputLabel: 'Nama Lengkap Orang Tua / Wali',
+        inputHint: 'Contoh: Bapak Ahmad / Ibu Sari',
+        confirmLabel: 'Simpan Persetujuan',
+        cancelLabel: 'Batal',
+        allowEmpty: false,
+      }));
     if (!guardian?.trim()) return;
 
     if (offlineMode) {
@@ -622,6 +633,7 @@ export function StudentsClassesView({
         )
       );
       setNotice(`Izin orang tua (${guardian.trim()}) sudah dicatat untuk ${student.fullName}.`);
+      showToast({ tone: 'success', message: `Izin orang tua untuk ${student.fullName} sudah dicatat.` });
       return;
     }
 
@@ -1041,16 +1053,26 @@ export function StudentsClassesView({
   };
 
   const handleDeleteYear = async (y: AcademicYearItem) => {
-    if (!window.confirm(`Hapus Tahun Ajaran "${y.label} (Semester ${y.semester})"?`)) return;
+    const confirmed = await openConfirmDialog({
+      title: 'Hapus Tahun Ajaran?',
+      message: `Tahun Ajaran "${y.label} (Semester ${y.semester})" akan dihapus dari daftar aktif.`,
+      confirmLabel: 'Ya, Hapus Tahun Ajaran',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setErrorMsg(null);
     if (offlineMode) {
       if (classes.some((c) => c.academicYearId === y.id)) {
-        setErrorMsg('Tahun ajaran masih memiliki kelas. Hapus atau pindahkan kelasnya terlebih dahulu.');
+        const msg = 'Tahun ajaran masih memiliki kelas. Hapus atau pindahkan kelasnya terlebih dahulu.';
+        setErrorMsg(msg);
+        showToast({ tone: 'warning', message: msg });
         return;
       }
       setYears((prev) => prev.filter((item) => item.id !== y.id));
       if (selectedYearFilter === y.id) setSelectedYearFilter('');
       setNotice(`Tahun ajaran "${y.label}" dihapus (Mode Contoh).`);
+      showToast({ tone: 'info', message: `Tahun ajaran "${y.label}" dihapus (Mode Contoh).` });
       return;
     }
     try {
@@ -1058,8 +1080,11 @@ export function StudentsClassesView({
       if (selectedYearFilter === y.id) setSelectedYearFilter('');
       await loadAll();
       setNotice(`Tahun ajaran "${y.label} (Semester ${y.semester})" berhasil dihapus.`);
+      showToast({ tone: 'success', message: `Tahun ajaran "${y.label}" berhasil dihapus.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus tahun ajaran.');
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus tahun ajaran.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 
@@ -1107,12 +1132,20 @@ export function StudentsClassesView({
   };
 
   const handleDeleteClass = async (cls: ClassItem) => {
-    if (!window.confirm(`Pindahkan Kelas "${cls.name}" ke Tempat Sampah?`)) return;
+    const confirmed = await openConfirmDialog({
+      title: 'Pindahkan Kelas ke Tempat Sampah?',
+      message: `Kelas "${cls.name}" akan dipindahkan ke Tempat Sampah dan dapat dipulihkan kembali dalam 30 hari.`,
+      confirmLabel: 'Ya, Pindahkan',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setErrorMsg(null);
     if (offlineMode) {
       setClasses((prev) => prev.filter((c) => c.id !== cls.id));
       if (classFilter === cls.id) setClassFilter('');
       setNotice(`Kelas "${cls.name}" dihapus (Mode Contoh).`);
+      showToast({ tone: 'info', message: `Kelas "${cls.name}" dihapus (Mode Contoh).` });
       return;
     }
     try {
@@ -1120,8 +1153,11 @@ export function StudentsClassesView({
       if (classFilter === cls.id) setClassFilter('');
       await loadAll();
       setNotice(`Kelas "${cls.name}" dipindahkan ke Tempat Sampah.`);
+      showToast({ tone: 'success', message: `Kelas "${cls.name}" dipindahkan ke Tempat Sampah.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus kelas.');
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus kelas.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 
@@ -1150,19 +1186,30 @@ export function StudentsClassesView({
   };
 
   const handleDeleteAnnouncement = async (ann: AnnouncementItem) => {
-    if (!window.confirm(`Hapus pengumuman "${ann.title}"?`)) return;
+    const confirmed = await openConfirmDialog({
+      title: 'Hapus Pengumuman Kelas?',
+      message: `Pengumuman "${ann.title}" tidak akan tampil lagi di Portal Siswa setelah dihapus.`,
+      confirmLabel: 'Ya, Hapus Pengumuman',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setErrorMsg(null);
     if (offlineMode) {
       setAnnouncements((prev) => prev.filter((a) => a.id !== ann.id));
       setNotice('Pengumuman dihapus (Mode Contoh).');
+      showToast({ tone: 'info', message: 'Pengumuman dihapus (Mode Contoh).' });
       return;
     }
     try {
       await deleteAnnouncementApi(ann.id);
       await loadAll();
       setNotice(`Pengumuman "${ann.title}" berhasil dihapus.`);
+      showToast({ tone: 'success', message: `Pengumuman "${ann.title}" berhasil dihapus.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus pengumuman.');
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus pengumuman.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 

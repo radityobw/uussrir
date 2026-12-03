@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { showToast, openPromptDialog } from '../lib/workspace-feedback';
 import {
   AlignCenter,
   AlignJustify,
@@ -1354,13 +1355,33 @@ export function WordProcessorEditor({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    const url = window.prompt('Masukkan tautan https:// yang aman:');
-                    if (url && url.startsWith('https://')) {
-                      runCmd('createLink', url);
-                    } else if (url) {
+                  onClick={async () => {
+                    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+                    const savedRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
+                    const url = await openPromptDialog({
+                      title: 'Sisipkan Tautan Aman',
+                      message: 'Masukkan alamat web yang diawali https:// untuk disisipkan ke dokumen.',
+                      inputLabel: 'Alamat Tautan (https://)',
+                      inputHint: 'https://contoh.sch.id',
+                      confirmLabel: 'Sisipkan Tautan',
+                      cancelLabel: 'Batal',
+                      allowEmpty: false,
+                      inputType: 'url',
+                    });
+                    if (!url) return;
+                    const cleanUrl = url.trim();
+                    if (!cleanUrl.startsWith('https://')) {
                       onError('Tautan harus diawali https://');
+                      showToast({ tone: 'warning', message: 'Tautan harus diawali https://' });
+                      return;
                     }
+                    if (savedRange && typeof window !== 'undefined') {
+                      const nextSel = window.getSelection();
+                      nextSel?.removeAllRanges();
+                      nextSel?.addRange(savedRange);
+                    }
+                    runCmd('createLink', cleanUrl);
+                    showToast({ tone: 'success', message: 'Tautan aman disisipkan ke dokumen.' });
                   }}
                   className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#E2D9C8] px-2.5 py-1.5 font-semibold text-[#0D3B66]"
                 >

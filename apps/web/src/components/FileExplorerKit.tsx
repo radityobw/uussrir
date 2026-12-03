@@ -1,4 +1,5 @@
-import { useEffect, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronDown,
   ChevronRight,
@@ -136,6 +137,9 @@ export function ExplorerFolderSidebar({
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [folderMenu, setFolderMenu] = useState<{ folderId: string; x: number; y: number } | null>(null);
+  const folderMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEscapeKey(Boolean(folderMenu), () => setFolderMenu(null));
 
   useEffect(() => {
     setExpandedIds((prev) => {
@@ -146,12 +150,20 @@ export function ExplorerFolderSidebar({
 
   useEffect(() => {
     if (!folderMenu) return;
-    const onClose = () => setFolderMenu(null);
-    window.addEventListener('click', onClose);
-    window.addEventListener('scroll', onClose, true);
+    const onMouseDown = (e: globalThis.MouseEvent) => {
+      if (folderMenuRef.current && !folderMenuRef.current.contains(e.target as Node)) {
+        setFolderMenu(null);
+      }
+    };
+    const onScroll = () => setFolderMenu(null);
+    window.addEventListener('mousedown', onMouseDown);
+    const frame = window.requestAnimationFrame(() => {
+      window.addEventListener('scroll', onScroll, true);
+    });
     return () => {
-      window.removeEventListener('click', onClose);
-      window.removeEventListener('scroll', onClose, true);
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [folderMenu]);
 
@@ -425,12 +437,13 @@ export function ExplorerFolderSidebar({
         )}
       </form>
 
-      {folderMenu && targetMenuFolder && (
+      {folderMenu && targetMenuFolder && typeof document !== 'undefined' && createPortal(
         <div
+          ref={folderMenuRef}
           role="menu"
           onClick={(e) => e.stopPropagation()}
           style={{ left: folderMenu.x, top: folderMenu.y }}
-          className="fixed z-50 w-52 rounded-xl border border-[#E2D9C8] bg-white p-1.5 text-xs shadow-xl"
+          className="fixed z-[90] w-52 rounded-xl border border-[#E2D9C8] bg-white p-1.5 text-xs shadow-xl"
         >
           <button
             type="button"
@@ -498,7 +511,8 @@ export function ExplorerFolderSidebar({
             <Trash2 className="h-3.5 w-3.5" />
             <span>Hapus Folder</span>
           </button>
-        </div>
+        </div>,
+        document.body
       )}
     </aside>
   );
@@ -700,7 +714,9 @@ export function ExplorerMoveModal({
 
   useEscapeKey(true, onClose);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -708,7 +724,7 @@ export function ExplorerMoveModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D3B66]/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-[#0D3B66]/45 p-4 backdrop-blur-xs"
     >
       <div className="w-full max-w-md rounded-2xl border border-[#E2D9C8] bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-2 border-b border-[#E2D9C8] pb-3">
@@ -760,6 +776,7 @@ export function ExplorerMoveModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

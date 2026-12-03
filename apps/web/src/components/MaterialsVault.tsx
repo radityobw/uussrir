@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { openPromptDialog, showToast } from '../lib/workspace-feedback';
 import {
   ChevronDown,
   ChevronRight,
@@ -609,18 +610,31 @@ export function MaterialsVault({
         shortUrl: `https://uussrir.my.id/s/${mat.id.slice(-8)}`,
         hasCode: true,
       });
+      showToast({ tone: 'info', message: `Tautan berbagi untuk "${mat.title}" disiapkan (Mode Contoh).` });
       return;
     }
     try {
-      const code = window.prompt('Opsional: masukkan kode sandi tautan (kosongkan jika tanpa kode):') ?? undefined;
-      const res = await createShareLinkApi(mat.id, code?.trim() || undefined);
+      const code = await openPromptDialog({
+        title: 'Buat Tautan Bagikan Bahan Ajar',
+        message: `Opsional: masukkan kode sandi untuk "${mat.title}". Kosongkan jika tautan dapat dibuka langsung tanpa kode.`,
+        inputLabel: 'Kode Sandi Tautan (Opsional)',
+        inputHint: 'Kosongkan jika tanpa kode sandi',
+        confirmLabel: 'Buat Tautan',
+        cancelLabel: 'Batal',
+        allowEmpty: true,
+      });
+      if (code === null) return;
+      const res = await createShareLinkApi(mat.id, code.trim() || undefined);
       setShareOutput({
         title: mat.title,
         shortUrl: res.token ? toLocalClickableUrl(`/s/${res.token}`, res.shortUrl) : res.shortUrl,
         hasCode: res.requiresAccessCode,
       });
+      showToast({ tone: 'success', message: `Tautan berbagi "${mat.title}" siap digunakan.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat tautan berbagi.');
+      const msg = err instanceof Error ? err.message : 'Gagal membuat tautan berbagi.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 

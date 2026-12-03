@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showToast } from '../lib/workspace-feedback';
 import {
   Check,
   ChevronDown,
@@ -1314,6 +1315,7 @@ export function AiCopilotDock({
     }
     if (copied) {
       setCopiedMessageId(msgId);
+      showToast({ tone: 'success', message: 'Teks berhasil disalin ke papan klip.' });
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => {
         setCopiedMessageId((prev) => (prev === msgId ? null : prev));

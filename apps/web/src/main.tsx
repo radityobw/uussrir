@@ -3,6 +3,7 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { WorkspaceFeedbackHost } from './components/WorkspaceFeedbackHost';
 
 const CHUNK_RELOAD_KEY = 'uussrir_chunk_reload_at';
 
@@ -125,6 +126,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
       <App />
+      <WorkspaceFeedbackHost />
     </AppErrorBoundary>
   </StrictMode>
 );

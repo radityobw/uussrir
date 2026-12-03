@@ -43,6 +43,7 @@ import { TabTransition } from './MotionMicro';
 import { HoldButton, ScrubField } from './WorkspaceMicro';
 import { generateQrMatrix } from '../lib/qr-svg';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import { openConfirmDialog, showToast } from '../lib/workspace-feedback';
 import {
   accommodateAttemptApi,
   controlLiveSessionApi,
@@ -1122,7 +1123,14 @@ export function AssessmentLiveView() {
   };
 
   const handleDeleteAssessmentFolder = async (folder: FolderItem) => {
-    if (!window.confirm(`Hapus folder "${folder.name}"? Paket kuis di dalamnya tetap aman di Folder Utama.`)) {
+    const confirmed = await openConfirmDialog({
+      title: 'Hapus Folder Paket Kuis?',
+      message: `Folder "${folder.name}" akan dihapus. Paket kuis di dalamnya tetap aman dan dipindahkan ke Folder Utama.`,
+      confirmLabel: 'Ya, Hapus Folder',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     setErrorMsg(null);
@@ -1131,6 +1139,7 @@ export function AssessmentLiveView() {
       setAssessments((prev) => prev.map((a) => (a.folderId === folder.id ? { ...a, folderId: null } : a)));
       if (selectedFolderId === folder.id) setSelectedFolderId(null);
       setNotice(`Folder "${folder.name}" dihapus (Mode Contoh).`);
+      showToast({ tone: 'info', message: `Folder "${folder.name}" dihapus (Mode Contoh).` });
       return;
     }
     try {
@@ -1138,8 +1147,11 @@ export function AssessmentLiveView() {
       if (selectedFolderId === folder.id) setSelectedFolderId(null);
       await refreshData();
       setNotice(`Folder "${folder.name}" dipindahkan ke Tempat Sampah.`);
+      showToast({ tone: 'success', message: `Folder "${folder.name}" dipindahkan ke Tempat Sampah.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus folder.');
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus folder.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 

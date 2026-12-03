@@ -42,6 +42,7 @@ import { buildWordHtmlFromStructuredRpm } from './WordProcessorEditor';
 import { TabTransition } from './MotionMicro';
 import { OfflineReconnectBanner } from './OfflineReconnectBanner';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import { openConfirmDialog, showToast } from '../lib/workspace-feedback';
 import {
   completeUploadApi,
   createCurriculumApi,
@@ -1167,7 +1168,14 @@ export function RpmBuilderView({
   };
 
   const handleDeleteRpmFolder = async (folder: FolderItem) => {
-    if (!window.confirm(`Hapus folder "${folder.name}"? Dokumen RPM di dalamnya tetap aman di Folder Utama.`)) {
+    const confirmed = await openConfirmDialog({
+      title: 'Hapus Folder Rencana Ajar?',
+      message: `Folder "${folder.name}" akan dihapus. Dokumen RPM di dalamnya tetap aman di Folder Utama.`,
+      confirmLabel: 'Ya, Hapus Folder',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     setErrorMsg(null);
@@ -1176,6 +1184,7 @@ export function RpmBuilderView({
       setRpms((prev) => prev.map((r) => (r.folderId === folder.id ? { ...r, folderId: null } : r)));
       if (selectedFolderId === folder.id) setSelectedFolderId(null);
       setNotice(`Folder "${folder.name}" dihapus (mode contoh).`);
+      showToast({ tone: 'info', message: `Folder "${folder.name}" dihapus (mode contoh).` });
       return;
     }
     try {
@@ -1183,8 +1192,11 @@ export function RpmBuilderView({
       if (selectedFolderId === folder.id) setSelectedFolderId(null);
       await loadAll();
       setNotice(`Folder "${folder.name}" dipindahkan ke Tempat Sampah.`);
+      showToast({ tone: 'success', message: `Folder "${folder.name}" dipindahkan ke Tempat Sampah.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus folder.');
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus folder.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 
@@ -1362,12 +1374,20 @@ export function RpmBuilderView({
   };
 
   const handleDeleteTemplate = async (tpl: RpmTemplateItem) => {
-    if (!window.confirm(`Hapus contoh referensi "${tpl.name}"?`)) return;
+    const confirmed = await openConfirmDialog({
+      title: 'Hapus Contoh Referensi RPM?',
+      message: `Contoh referensi "${tpl.name}" akan dihapus dari daftar pilihan.`,
+      confirmLabel: 'Ya, Hapus Contoh',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setErrorMsg(null);
     if (offlineMode) {
       setTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
       if (selectedTemplateId === tpl.id) setSelectedTemplateId('');
       setNotice(`Contoh referensi "${tpl.name}" dihapus (Mode Contoh).`);
+      showToast({ tone: 'info', message: `Contoh referensi "${tpl.name}" dihapus (Mode Contoh).` });
       return;
     }
     try {
@@ -1375,8 +1395,11 @@ export function RpmBuilderView({
       setTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
       if (selectedTemplateId === tpl.id) setSelectedTemplateId('');
       setNotice(`Contoh referensi "${tpl.name}" berhasil dihapus.`);
+      showToast({ tone: 'success', message: `Contoh referensi "${tpl.name}" berhasil dihapus.` });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus contoh referensi RPM.');
+      const msg = err instanceof Error ? err.message : 'Gagal menghapus contoh referensi RPM.';
+      setErrorMsg(msg);
+      showToast({ tone: 'error', message: msg });
     }
   };
 

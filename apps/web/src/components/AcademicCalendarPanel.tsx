@@ -33,6 +33,7 @@ import {
 } from '../lib/api';
 import { CalendarMonthWidget } from './CalendarMonthWidget';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import { openConfirmDialog, showToast } from '../lib/workspace-feedback';
 
 const WEEKDAY_OPTIONS: Array<{ id: CalendarWeekdayDto; label: string; short: string }> = [
   { id: 'mon', label: 'Senin', short: 'Sen' },
@@ -531,13 +532,23 @@ export function AcademicCalendarPanel({
             <button
               type="button"
               onClick={async () => {
-                if (!window.confirm(`Hapus kalender "${activeCalendar.title}"?`)) return;
+                const confirmed = await openConfirmDialog({
+                  title: 'Hapus Kalender Akademik?',
+                  message: `Kalender "${activeCalendar.title}" beserta jadwal di dalamnya akan dihapus dari daftar aktif.`,
+                  confirmLabel: 'Ya, Hapus Kalender',
+                  cancelLabel: 'Batal',
+                  tone: 'danger',
+                });
+                if (!confirmed) return;
                 try {
                   await deleteAcademicCalendarApi(activeCalendar.id);
                   setCalendars((prev) => prev.filter((c) => c.id !== activeCalendar.id));
                   onNotice('Kalender akademik dihapus.');
+                  showToast({ tone: 'success', message: `Kalender "${activeCalendar.title}" berhasil dihapus.` });
                 } catch (err) {
-                  onError(err instanceof Error ? err.message : 'Gagal menghapus kalender akademik.');
+                  const msg = err instanceof Error ? err.message : 'Gagal menghapus kalender akademik.';
+                  onError(msg);
+                  showToast({ tone: 'error', message: msg });
                 }
               }}
               aria-label="Hapus kalender akademik"
