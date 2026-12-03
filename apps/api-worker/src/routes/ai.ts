@@ -48,6 +48,7 @@ import {
   lastHealthyAiKey,
   type LastHealthyAiEntry,
 } from '../ai/copilot-content-generator.js';
+import { extractCopilotAttachmentsContext } from '../ai/copilot-attachment-reader.js';
 import {
   checkAndTrackAiBudget,
   listWorkspaceProviders,
@@ -260,6 +261,28 @@ export function registerAiRoutes(
       );
     }
 
+    const attachmentKinds = Array.from(new Set(attachments.map((att) => att.kind)));
+    const attachmentBundle =
+      attachments.length > 0
+        ? await extractCopilotAttachmentsContext({
+            store: deps.store,
+            adapters: deps.adapters,
+            workspaceId: auth.user.workspaceId,
+            attachments,
+          })
+        : null;
+    const attachmentReceivedPayload =
+      attachments.length > 0
+        ? {
+            attachmentsReceived: {
+              count: attachments.length,
+              kinds: attachmentKinds,
+              filenames: attachments.map((a) => a.filename),
+              readableCount: attachmentBundle?.readableCount ?? 0,
+            },
+          }
+        : {};
+
     // Tier 1: Reversible Create/Update with 1-Click Undo snapshot across all modules
     if (TIER_1_REVERSIBLE_TOOLS.has(tool)) {
       const outcome = await executeTier1Tool({
@@ -273,6 +296,9 @@ export function registerAiRoutes(
         args,
         userMessage: parsed.data.message,
         isExplicitToolCall: Boolean(parsed.data.requestedTool),
+        attachmentContext: attachmentBundle?.combinedTextContext || undefined,
+        attachmentMediaParts: attachmentBundle?.mediaParts,
+        attachmentFileIds: attachmentBundle?.fileIds,
       });
       if (!outcome.ok) {
         return problemJson(
@@ -294,6 +320,7 @@ export function registerAiRoutes(
         ...(outcome.providerUsed ? { providerUsed: outcome.providerUsed } : {}),
         ...(outcome.providerModel ? { providerModel: outcome.providerModel } : {}),
         ...(outcome.data ?? {}),
+        ...attachmentReceivedPayload,
         actionRoute: outcome.actionRoute,
         mutatedModule: outcome.mutatedModule,
         reply: outcome.reply,
@@ -305,8 +332,10 @@ export function registerAiRoutes(
       .map((att) => (att.extractedTextHint ? pseudonymizeStudentText(att.extractedTextHint, {}) : ''))
       .filter(Boolean)
       .join(' ');
-    const querySeed = `${parsed.data.message} ${sanitizedHints}`.trim().slice(0, 80);
-    const attachmentKinds = Array.from(new Set(attachments.map((att) => att.kind)));
+    const attachmentContextText = attachmentBundle?.combinedTextContext || sanitizedHints;
+    const querySeed = `${parsed.data.message} ${sanitizedHints || attachmentBundle?.items.map((it) => it.filename).join(' ') || ''}`
+      .trim()
+      .slice(0, 80);
     const attachmentSummary =
       attachments.length > 0
         ? ` Lampiran diterima (${attachments.length} item: ${attachments.map((a) => a.filename).join(', ')}).`
@@ -324,6 +353,8 @@ export function registerAiRoutes(
       args: { ...args, search: args.search ?? querySeed },
       message: parsed.data.message || sanitizedHints || 'lampiran',
       attachmentSummary,
+      attachmentContext: attachmentContextText || undefined,
+      attachmentMediaCount: attachmentBundle?.mediaParts.length ?? 0,
     });
 
     const contextSummary = await collectWorkspaceContextSummary({
@@ -381,19 +412,35 @@ export function registerAiRoutes(
             ? 'Berikan penjelasan yang runtut, hangat, dan praktis untuk guru Bahasa Inggris SMP.'
             : 'Berikan jawaban yang hangat, luwes seperti rekan mengajar, langsung ke inti, dan tetap sopan kepada Ibu Uus.';
       const effortDirective = `Kedalaman jawaban: ${parsed.data.effort ?? 'Seimbang'}.`;
+      const attachmentDirective =
+        attachments.length > 0
+          ? ' Seluruh file yang diunggah Ibu Uus dalam pesan ini SUDAH diekstrak isinya dan/atau dilampirkan langsung dalam permintaan ini. Baca dan jawab langsung berdasarkan isi file tersebut, dan jangan pernah mengatakan Anda tidak bisa membaca file yang terlampir.'
+          : '';
       const groundingDirective = isGeneralChat
-        ? 'Anda terintegrasi langsung di dalam aplikasi Uus Teaching Workspace (Portal Guru) dan memiliki fitur langsung untuk membuat maupun memperbarui Bahan Ajar, Formulir Siswa (termasuk Lembar Jawaban berbobot dan kunci jawaban), Kuis & Ujian Live, RPM & LKM, Dokumen Word, Siswa & Kelas, Daftar Nilai, dan Kalender Akademik. Jangan pernah mengatakan Anda tidak bisa mengakses sistem atau tidak bisa membuat formulir. Bila Ibu Uus ingin menjalankan tindakan pada ruang kerja, sarankan perintah singkat langsung seperti "Buatkan formulir Asesmen Sumatif Kelas 8 EFGH 40 soal" sambil tetap membantu menjawab pertanyaannya. Jika ada data ruang kerja di bawah, jadikan rujukan akurat tanpa mengarang data siswa atau dokumen yang tidak ada.'
-        : 'Sampaikan informasi ruang kerja secara luwes dan ramah, berpegang akurat pada fakta ruang kerja yang diberikan tanpa mengarang data siswa, jadwal, atau dokumen.';
+        ? `Anda terintegrasi langsung di dalam aplikasi Uus Teaching Workspace (Portal Guru) dan memiliki fitur langsung untuk membuat maupun memperbarui Bahan Ajar, Formulir Siswa (termasuk Lembar Jawaban berbobot dan kunci jawaban), Kuis & Ujian Live, RPM & LKM, Dokumen Word, Siswa & Kelas, Daftar Nilai, dan Kalender Akademik. Jangan pernah mengatakan Anda tidak bisa mengakses sistem atau tidak bisa membuat formulir. Bila Ibu Uus ingin menjalankan tindakan pada ruang kerja, sarankan perintah singkat langsung seperti "Buatkan formulir Asesmen Sumatif Kelas 8 EFGH 40 soal" sambil tetap membantu menjawab pertanyaannya. Jika ada data ruang kerja di bawah, jadikan rujukan akurat tanpa mengarang data siswa atau dokumen yang tidak ada.${attachmentDirective}`
+        : `Sampaikan informasi ruang kerja secara luwes dan ramah, berpegang akurat pada fakta ruang kerja yang diberikan tanpa mengarang data siswa, jadwal, atau dokumen.${attachmentDirective}`;
       const systemPrompt =
         'Anda adalah Asisten Mengajar pribadi milik Ibu Uus Sri Rahayuningsih, S.Pd. (Guru Bahasa Inggris SMP Negeri 4 Kota Serang). ' +
         `${styleDirective} ${effortDirective} ${groundingDirective} ` +
         'Jangan pernah memakai karakter em-dash atau en-dash Unicode (gunakan tanda hubung ASCII - bila perlu).';
 
+      const attachmentOverview =
+        attachments.length > 0
+          ? `Lampiran yang diunggah Ibu Uus: ${attachments.map((a) => `${a.filename} (${a.kind}, ${a.mimeType})`).join(', ')}`
+          : '';
+      const attachmentTextBlock = attachmentContextText ? `Isi lampiran tersamar:\n${attachmentContextText}` : '';
+      const attachmentMediaNote =
+        attachmentBundle && attachmentBundle.mediaParts.length > 0
+          ? `Media biner terlampir langsung (${attachmentBundle.mediaParts.length} berkas) disertakan untuk dibaca langsung.`
+          : '';
+
       const groundedUserPrompt = isGeneralChat
         ? [
-            parsed.data.message || 'Lihat lampiran',
+            parsed.data.message || 'Tolong baca dan ringkas isi file lampiran ini untuk saya.',
             contextSummary ? `Konteks ruang kerja yang sedang ditautkan: ${contextSummary}` : '',
-            sanitizedHints ? `Teks lampiran tersamar: ${sanitizedHints}` : '',
+            attachmentOverview,
+            attachmentTextBlock,
+            attachmentMediaNote,
           ]
             .filter(Boolean)
             .join('\n\n')
@@ -401,10 +448,12 @@ export function registerAiRoutes(
             `Permintaan Ibu Uus: ${parsed.data.message || 'Lihat lampiran'}`,
             `Fakta ruang kerja yang ditemukan: ${tier0.reply}`,
             contextSummary ? `Konteks tambahan yang dipilih: ${contextSummary}` : '',
-            sanitizedHints ? `Teks lampiran tersamar: ${sanitizedHints}` : '',
+            attachmentOverview,
+            attachmentTextBlock,
+            attachmentMediaNote,
           ]
             .filter(Boolean)
-            .join('\n');
+            .join('\n\n');
 
       for (const candidateProvider of activeProviders) {
         try {
@@ -418,7 +467,10 @@ export function registerAiRoutes(
             systemPrompt,
             userMessage: groundedUserPrompt,
             history: parsed.data.history ?? [],
-            timeoutMs: 6500,
+            ...(attachmentBundle && attachmentBundle.mediaParts.length > 0
+              ? { mediaParts: attachmentBundle.mediaParts }
+              : {}),
+            timeoutMs: attachmentBundle && attachmentBundle.mediaParts.length > 0 ? 15000 : 6500,
             maxRetries: 2,
           });
           finalReply = byokResult.text;
@@ -461,6 +513,7 @@ export function registerAiRoutes(
         count: attachments.length,
         kinds: attachmentKinds,
         filenames: attachments.map((a) => a.filename),
+        readableCount: attachmentBundle?.readableCount ?? 0,
       },
     });
   });

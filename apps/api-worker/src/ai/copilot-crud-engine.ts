@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import type { AdapterRegistry } from '@uussrir/adapters';
+import type { AdapterRegistry, ByokMediaPart } from '@uussrir/adapters';
 import {
   COMPACT_RPM_SECTION_BLOCKS,
   computePurgeAt,
@@ -785,9 +785,13 @@ export function resolveCopilotIntent(params: {
     return { tool: 'general_chat', args: {} };
   }
 
-  // If attachments exist without an explicit write verb, keep Tier 0 multimodal summary path
+  // If attachments exist without an explicit write verb, answer directly about attached files via general_chat
+  // unless the teacher explicitly asks to search saved materials.
   if (hasAttachments && !isCreate && !isUpdate && !isDelete && !isPublish && !isRestore) {
-    return { tool: 'list_materials', args: { search: trimmed.slice(0, 80) } };
+    if (/\b(?:cari|carikan|lihat\s+daftar)\s+(?:di\s+)?(?:bahan\s+ajar|materi\s+aktif)\b/i.test(lower)) {
+      return { tool: 'list_materials', args: { search: trimmed.slice(0, 80) } };
+    }
+    return { tool: 'general_chat', args: {} };
   }
 
   // Restore RPM version (Tier 2 - check BEFORE trash restore)
@@ -1627,8 +1631,8 @@ export function resolveCopilotIntent(params: {
       const titlePairMatch =
         !hasAnswerKeys && !hasQuestionResize && !syncStudentRoster
           ? strippedActionTrimmed.match(
-              /(?:judul\s+)?(?:formulir|forms?|lembar\s+jawaban)\s+(.+?)\s+(?:menjadi|jadi)\s+(.+)$/i
-            )
+            /(?:judul\s+)?(?:formulir|forms?|lembar\s+jawaban)\s+(.+?)\s+(?:menjadi|jadi)\s+(.+)$/i
+          )
           : null;
 
       let rawQuery = '';
@@ -1898,8 +1902,24 @@ export async function executeTier0Tool(params: {
   args: Record<string, unknown>;
   message: string;
   attachmentSummary: string;
+  attachmentContext?: string;
+  attachmentMediaCount?: number;
 }): Promise<Tier0Outcome> {
-  const { store, cache, storage, email, env, workspaceId, actorId, toolName, args, message, attachmentSummary } = params;
+  const {
+    store,
+    cache,
+    storage,
+    email,
+    env,
+    workspaceId,
+    actorId,
+    toolName,
+    args,
+    message,
+    attachmentSummary,
+    attachmentContext,
+    attachmentMediaCount,
+  } = params;
 
   switch (toolName) {
     case 'workspace_overview': {
@@ -2365,8 +2385,8 @@ export async function executeTier0Tool(params: {
       const ownerUser = actorId ? await store.findUserById(actorId) : null;
       const requestedRecipient =
         typeof args.recipientEmail === 'string' &&
-        args.recipientEmail.trim().length <= 160 &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipientEmail.trim())
+          args.recipientEmail.trim().length <= 160 &&
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipientEmail.trim())
           ? args.recipientEmail.trim()
           : '';
       const recipient = requestedRecipient || ownerUser?.email || 'uus@uussrir.my.id';
@@ -2404,9 +2424,20 @@ export async function executeTier0Tool(params: {
     case 'general_chat': {
       const cleaned = sanitizeCopilotMarkdown(message).trim();
       const lowerMsg = cleaned.toLowerCase();
+      const cleanAttText = attachmentContext ? sanitizeCopilotMarkdown(attachmentContext).trim() : '';
       let naturalReply: string;
 
-      if (
+      if (cleanAttText) {
+        const excerpt = cleanAttText.length > 900 ? `${cleanAttText.slice(0, 900)}...` : cleanAttText;
+        naturalReply =
+          `Lampiran sudah terbaca oleh sistem.${attachmentSummary}\n\n` +
+          `Cuplikan isi berkas (data identitas siswa otomatis disamarkan):\n${excerpt}\n\n` +
+          'Ibu bisa langsung menulis perintah lanjutan dari file ini, misalnya "Buatkan 5 soal kuis dari lampiran ini", "Buatkan RPM dari file ini", atau aktifkan kunci AI pribadi di Pengaturan Akun untuk tanya-jawab lebih mendalam.';
+      } else if ((attachmentMediaCount ?? 0) > 0) {
+        naturalReply =
+          `Lampiran media sudah diterima dengan aman.${attachmentSummary}\n\n` +
+          'Saat ini mode standar sekolah belum memiliki pembaca visual/audio langsung. Agar Asisten bisa membaca isi foto, PDF hasil pindai, atau audio secara utuh, pastikan kunci layanan AI pribadi Ibu (misalnya Gemini) aktif di Pengaturan Akun.';
+      } else if (
         cleaned.length <= 40 &&
         /\b(?:halo|hallo|hai|hi|hello|assalamualaikum|selamat\s+(?:pagi|siang|sore|malam)|pagi|siang|sore|malam|permisi|apa\s+kabar)\b/i.test(
           lowerMsg
@@ -2571,6 +2602,9 @@ export async function executeTier1Tool(params: {
   args: Record<string, unknown>;
   userMessage?: string;
   isExplicitToolCall?: boolean;
+  attachmentContext?: string;
+  attachmentMediaParts?: ByokMediaPart[];
+  attachmentFileIds?: string[];
 }): Promise<TierExecutionOutcome> {
   const {
     store,
@@ -2583,6 +2617,9 @@ export async function executeTier1Tool(params: {
     args,
     userMessage,
     isExplicitToolCall,
+    attachmentContext,
+    attachmentMediaParts,
+    attachmentFileIds,
   } = params;
 
   const logMutationAudit = async (action: string, resourceType: string, resourceId: string, metadata: Record<string, unknown>) => {
@@ -2614,6 +2651,8 @@ export async function executeTier1Tool(params: {
         title: title.length >= 2 ? title : 'Materi Bahasa Inggris Baru',
         subject,
         userMessage: userMessage || title,
+        attachmentContext,
+        mediaParts: attachmentMediaParts,
       });
       if (aiMat) {
         description = aiMat.description;
@@ -2621,6 +2660,11 @@ export async function executeTier1Tool(params: {
         providerUsed = aiMat.provider;
         providerModel = aiMat.model;
       }
+    }
+
+    if (!args.contentText && !providerUsed && attachmentContext?.trim()) {
+      contentText = attachmentContext.trim().slice(0, 48_000);
+      description = 'Disusun langsung dari lampiran guru melalui Asisten Mengajar.';
     }
 
     const created = await store.createMaterial({
@@ -2632,7 +2676,7 @@ export async function executeTier1Tool(params: {
       contentText,
       visibility: 'private',
       classIds: [],
-      currentFileId: null,
+      currentFileId: attachmentFileIds?.[0] ?? null,
     });
     const snap = await store.createAiMutationSnapshot({
       workspaceId,
@@ -3068,7 +3112,11 @@ export async function executeTier1Tool(params: {
       const targetClasses = Array.isArray(args.targetClasses)
         ? args.targetClasses.map((c) => String(c).trim().toUpperCase()).filter(Boolean)
         : [];
-      const keyMap = normalizeAnswerKeyMap(args.answerKeys);
+      const rawKeyMap = normalizeAnswerKeyMap(args.answerKeys);
+      const keyMap =
+        rawKeyMap.size > 0 || !attachmentContext?.trim()
+          ? rawKeyMap
+          : normalizeAnswerKeyMap(attachmentContext);
 
       const rosterInfo = includeStudentNameDropdown
         ? await buildStudentDropdownOptions(store, workspaceId, targetClasses)
@@ -3092,6 +3140,8 @@ export async function executeTier1Tool(params: {
           questionCount,
           choiceCount,
           totalPointsTarget,
+          attachmentContext,
+          mediaParts: attachmentMediaParts,
         });
         if (aiQuiz && aiQuiz.fields.length > 0) {
           aiQuizFields = aiQuiz.fields;
@@ -3215,10 +3265,10 @@ export async function executeTier1Tool(params: {
         ok: true,
         reply: sanitizeCopilotMarkdown(
           `Draf ${aiQuizFields ? 'formulir kuis' : 'lembar jawaban'} "${created.title}" berhasil dibuat di menu Formulir Siswa${providerUsed ? ` (${providerUsed})` : ''}.\n\n` +
-            `- Pilihan nama awal: ${classDetail}.\n` +
-            `- Susunan: ${actualQuestionCount} nomor (${choiceLetters[0]}-${choiceLetters[choiceLetters.length - 1]})${aiQuizFields ? ' lengkap dengan teks soal' : ' tanpa teks soal'}, dengan pembobotan ${weightSummary} (total persis ${totalPointsTarget} poin).\n` +
-            `- Kunci jawaban: ${keyDetail}\n\n` +
-            'Ibu juga bisa langsung menulis perintah lanjutan seperti mengubah jumlah soal atau menyuntingnya di menu Formulir Siswa.'
+          `- Pilihan nama awal: ${classDetail}.\n` +
+          `- Susunan: ${actualQuestionCount} nomor (${choiceLetters[0]}-${choiceLetters[choiceLetters.length - 1]})${aiQuizFields ? ' lengkap dengan teks soal' : ' tanpa teks soal'}, dengan pembobotan ${weightSummary} (total persis ${totalPointsTarget} poin).\n` +
+          `- Kunci jawaban: ${keyDetail}\n\n` +
+          'Ibu juga bisa langsung menulis perintah lanjutan seperti mengubah jumlah soal atau menyuntingnya di menu Formulir Siswa.'
         ),
         actionRoute: '/teacher/forms',
         mutatedModule: 'forms',
@@ -3248,6 +3298,8 @@ export async function executeTier1Tool(params: {
         purpose,
         userMessage: userMessage || title,
         quizWithQuestions: false,
+        attachmentContext,
+        mediaParts: attachmentMediaParts,
       });
       if (aiCustom && aiCustom.fields.length > 0) {
         customFields = aiCustom.fields;
@@ -3544,6 +3596,8 @@ export async function executeTier1Tool(params: {
         semester,
         userMessage: userMessage || topic,
         starter,
+        attachmentContext,
+        mediaParts: attachmentMediaParts,
       });
       if (aiRpm) {
         content = aiRpm.content;
@@ -3673,9 +3727,9 @@ export async function executeTier1Tool(params: {
       typeof args.richDocumentHtml === 'string' && args.richDocumentHtml.trim()
         ? sanitizeRichDocumentHtml(args.richDocumentHtml)
         : target.content.richDocumentHtml ??
-          sanitizeRichDocumentHtml(`<h2>${target.title}</h2><p>${target.content.learningMaterials || target.content.topic || ''}</p>`);
+        sanitizeRichDocumentHtml(`<h2>${target.title}</h2><p>${target.content.learningMaterials || target.content.topic || ''}</p>`);
 
-    if (!args.richDocumentHtml && args.reviseWithAi === true && !isExplicitToolCall && adapters && env) {
+    if (!args.richDocumentHtml && (args.reviseWithAi === true || Boolean(attachmentContext?.trim())) && !isExplicitToolCall && adapters && env) {
       const aiDoc = await generateWordDocumentHtmlWithAi({
         store,
         adapters,
@@ -3685,6 +3739,8 @@ export async function executeTier1Tool(params: {
         documentCategory: docCat,
         userMessage: userMessage || target.title,
         existingHtml: safeHtml,
+        attachmentContext,
+        mediaParts: attachmentMediaParts,
       });
       if (aiDoc) {
         safeHtml = aiDoc.html;
@@ -3769,6 +3825,8 @@ export async function executeTier1Tool(params: {
         title,
         documentCategory,
         userMessage: userMessage || title,
+        attachmentContext,
+        mediaParts: attachmentMediaParts,
       });
       if (aiDoc) {
         safeHtml = aiDoc.html;
@@ -4272,6 +4330,8 @@ export async function executeTier1Tool(params: {
         startIndex: 1,
         totalPointsTarget: 100,
         userMessage: userMessage || title,
+        attachmentContext,
+        mediaParts: attachmentMediaParts,
       });
       if (aiQuiz && aiQuiz.questions.length > 0) {
         questions = aiQuiz.questions;
@@ -4385,6 +4445,8 @@ export async function executeTier1Tool(params: {
           startIndex,
           totalPointsTarget: 100,
           userMessage: userMessage || nextTitle,
+          attachmentContext,
+          mediaParts: attachmentMediaParts,
         });
         if (aiAdded && aiAdded.questions.length > 0) {
           newItems = aiAdded.questions;

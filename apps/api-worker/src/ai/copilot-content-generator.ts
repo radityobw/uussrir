@@ -1,4 +1,4 @@
-import { callByokCopilotText, type AdapterRegistry } from '@uussrir/adapters/worker';
+import { callByokCopilotText, type AdapterRegistry, type ByokMediaPart } from '@uussrir/adapters/worker';
 import {
   distributeQuestionPoints,
   FormFieldSchema,
@@ -61,6 +61,12 @@ export function extractJsonFromLlmText<T>(rawText: string): T | null {
   }
 }
 
+function appendAttachmentContextToPrompt(userPrompt: string, attachmentContext?: string): string {
+  const clean = attachmentContext?.trim();
+  if (!clean) return userPrompt;
+  return `${userPrompt}\n\nIsi/materi dari file lampiran guru (jadikan acuan utama, jangan mengarang di luar konteks):\n${clean}`;
+}
+
 export async function generateCopilotAuthoringText(params: {
   store: WorkspaceStore;
   adapters: AdapterRegistry;
@@ -68,6 +74,7 @@ export async function generateCopilotAuthoringText(params: {
   workspaceId: string;
   systemPrompt: string;
   userPrompt: string;
+  mediaParts?: ByokMediaPart[];
   maxTokens?: number;
   timeoutMs?: number;
 }): Promise<{ text: string; provider: string; model: string } | null> {
@@ -89,6 +96,7 @@ export async function generateCopilotAuthoringText(params: {
           ...rawProviders.filter((p) => p.id !== lastHealthy.providerId),
         ]
       : rawProviders;
+  const mediaParts = params.mediaParts && params.mediaParts.length > 0 ? params.mediaParts : undefined;
 
   for (const candidate of orderedProviders) {
     try {
@@ -101,8 +109,9 @@ export async function generateCopilotAuthoringText(params: {
             : undefined,
         systemPrompt: stripUnicodeDashes(params.systemPrompt),
         userMessage: stripUnicodeDashes(params.userPrompt),
+        ...(mediaParts ? { mediaParts } : {}),
         maxTokens: params.maxTokens ?? 1800,
-        timeoutMs: params.timeoutMs ?? 11000,
+        timeoutMs: mediaParts ? Math.max(params.timeoutMs ?? 15000, 15000) : (params.timeoutMs ?? 11000),
         maxRetries: 2,
       });
       await params.adapters.cache.set(
@@ -147,6 +156,8 @@ export async function generateAssessmentQuestionsWithAi(params: {
   startIndex?: number;
   totalPointsTarget?: number;
   userMessage: string;
+  attachmentContext?: string;
+  mediaParts?: ByokMediaPart[];
 }): Promise<{ questions: AssessmentQuestion[]; provider: string; model: string } | null> {
   const count = Math.min(30, Math.max(1, Math.floor(params.questionCount || 5)));
   const startIndex = Math.max(1, Math.floor(params.startIndex ?? 1));
@@ -184,7 +195,8 @@ export async function generateAssessmentQuestionsWithAi(params: {
     env: params.env,
     workspaceId: params.workspaceId,
     systemPrompt,
-    userPrompt,
+    userPrompt: appendAttachmentContextToPrompt(userPrompt, params.attachmentContext),
+    mediaParts: params.mediaParts,
     maxTokens: Math.min(3200, Math.max(1200, count * 220)),
   });
   if (!generated) return null;
@@ -280,6 +292,8 @@ export async function generateWordDocumentHtmlWithAi(params: {
   documentCategory: 'rpm' | 'lkm' | 'handout' | 'letter' | 'exam_sheet' | 'general';
   userMessage: string;
   existingHtml?: string;
+  attachmentContext?: string;
+  mediaParts?: ByokMediaPart[];
 }): Promise<{ html: string; provider: string; model: string } | null> {
   const systemPrompt =
     'Anda adalah penyusun naskah sekolah resmi SMP Negeri 4 Kota Serang untuk Guru Bahasa Inggris Ibu Uus Sri Rahayuningsih, S.Pd. ' +
@@ -299,7 +313,8 @@ export async function generateWordDocumentHtmlWithAi(params: {
     env: params.env,
     workspaceId: params.workspaceId,
     systemPrompt,
-    userPrompt,
+    userPrompt: appendAttachmentContextToPrompt(userPrompt, params.attachmentContext),
+    mediaParts: params.mediaParts,
     maxTokens: 2400,
   });
   if (!generated) return null;
@@ -348,6 +363,8 @@ export async function generateRpmContentWithAi(params: {
   semester: '1' | '2';
   userMessage: string;
   starter: RpmContent;
+  attachmentContext?: string;
+  mediaParts?: ByokMediaPart[];
 }): Promise<{ content: RpmContent; provider: string; model: string } | null> {
   const systemPrompt =
     'Anda adalah perancang Rencana Pembelajaran Mendalam (RPM) Bahasa Inggris Fase D SMP Negeri 4 Kota Serang. ' +
@@ -380,7 +397,8 @@ export async function generateRpmContentWithAi(params: {
     env: params.env,
     workspaceId: params.workspaceId,
     systemPrompt,
-    userPrompt,
+    userPrompt: appendAttachmentContextToPrompt(userPrompt, params.attachmentContext),
+    mediaParts: params.mediaParts,
     maxTokens: 2200,
   });
   if (!generated) return null;
@@ -460,6 +478,8 @@ export async function generateMaterialContentWithAi(params: {
   title: string;
   subject: string;
   userMessage: string;
+  attachmentContext?: string;
+  mediaParts?: ByokMediaPart[];
 }): Promise<{ description: string; contentText: string; provider: string; model: string } | null> {
   const systemPrompt =
     'Anda adalah penyusun bahan ajar Bahasa Inggris SMP Negeri 4 Kota Serang untuk Ibu Uus Sri Rahayuningsih, S.Pd. ' +
@@ -475,7 +495,8 @@ export async function generateMaterialContentWithAi(params: {
     env: params.env,
     workspaceId: params.workspaceId,
     systemPrompt,
-    userPrompt,
+    userPrompt: appendAttachmentContextToPrompt(userPrompt, params.attachmentContext),
+    mediaParts: params.mediaParts,
     maxTokens: 2000,
   });
   if (!generated) return null;
@@ -514,6 +535,8 @@ export async function generateCustomFormFieldsWithAi(params: {
   questionCount?: number;
   choiceCount?: number;
   totalPointsTarget?: number;
+  attachmentContext?: string;
+  mediaParts?: ByokMediaPart[];
 }): Promise<{ description?: string; fields: FormField[]; provider: string; model: string } | null> {
   if (params.quizWithQuestions) {
     const count = Math.min(25, Math.max(1, Math.floor(params.questionCount ?? 5)));
@@ -533,7 +556,8 @@ export async function generateCustomFormFieldsWithAi(params: {
       env: params.env,
       workspaceId: params.workspaceId,
       systemPrompt,
-      userPrompt,
+      userPrompt: appendAttachmentContextToPrompt(userPrompt, params.attachmentContext),
+      mediaParts: params.mediaParts,
       maxTokens: Math.min(3000, Math.max(1200, count * 200)),
     });
     if (!generated) return null;
@@ -603,7 +627,8 @@ export async function generateCustomFormFieldsWithAi(params: {
     env: params.env,
     workspaceId: params.workspaceId,
     systemPrompt,
-    userPrompt,
+    userPrompt: appendAttachmentContextToPrompt(userPrompt, params.attachmentContext),
+    mediaParts: params.mediaParts,
     maxTokens: 1600,
   });
   if (!generated) return null;

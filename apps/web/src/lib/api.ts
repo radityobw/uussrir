@@ -1901,7 +1901,7 @@ export async function chatAiCopilotApi(
   impactSummary?: string;
   workflow?: { id: string; toolName: string; status: string };
   mutationSnapshot?: { id: string; targetId: string };
-  attachmentsReceived?: { count: number; kinds: string[]; filenames: string[] };
+  attachmentsReceived?: { count: number; kinds: string[]; filenames: string[]; readableCount?: number };
 }> {
   return apiFetch('/api/v1/ai/chat', {
     method: 'POST',

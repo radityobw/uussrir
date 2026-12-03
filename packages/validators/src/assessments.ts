@@ -261,7 +261,7 @@ export const AiChatAttachmentSchema = z.object({
     .refine((m) => m.toLowerCase() !== 'image/svg+xml', 'Format gambar SVG ditolak demi keamanan.'),
   kind: z.enum(['image', 'video', 'audio', 'document']),
   sizeBytes: z.number().int().positive().max(100 * 1024 * 1024),
-  extractedTextHint: z.string().trim().max(4000).optional(),
+  extractedTextHint: z.string().trim().max(16000).optional(),
 });
 
 export const AiCopilotChatSchema = z
@@ -306,11 +306,12 @@ export const AiChatSessionMessageSchema = z.object({
   attachments: z
     .array(
       z.object({
+        fileId: z.string().uuid().optional(),
         filename: z.string().trim().min(1).max(200),
         mimeType: z.string().trim().min(1).max(120),
         kind: z.enum(['image', 'video', 'audio', 'document']),
         sizeBytes: z.number().int().nonnegative().max(100 * 1024 * 1024),
-        extractedTextHint: z.string().max(4000).optional(),
+        extractedTextHint: z.string().max(16000).optional(),
       })
     )
     .max(5)

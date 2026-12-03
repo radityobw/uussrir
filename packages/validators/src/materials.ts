@@ -97,7 +97,13 @@ const ZIP_OFFICE_MIMES = new Set([
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 ]);
 
-const TEXT_MIMES = new Set(['text/plain', 'text/csv', 'text/markdown', 'application/csv']);
+const TEXT_MIMES = new Set([
+  'text/plain',
+  'text/csv',
+  'text/markdown',
+  'application/csv',
+  'application/json',
+]);
 
 /**
  * Validates actual object magic bytes against the declared MIME type (ADR-003).
@@ -106,7 +112,7 @@ export function verifyMagicBytes(
   declaredMime: string,
   bytes: Uint8Array
 ): { valid: boolean; detected: string; reason?: string } {
-  const mime = declaredMime.trim().toLowerCase();
+  const mime = declaredMime.split(';')[0].trim().toLowerCase();
   if (bytes.length === 0) {
     return { valid: false, detected: 'empty', reason: 'File kosong tidak diizinkan.' };
   }
@@ -130,6 +136,13 @@ export function verifyMagicBytes(
     return ok
       ? { valid: true, detected: 'image/jpeg' }
       : { valid: false, detected: 'mismatch', reason: 'Header file bukan JPEG yang valid.' };
+  }
+
+  if (mime === 'image/gif') {
+    const ok = startsWithBytes(bytes, [0x47, 0x49, 0x46, 0x38]); // GIF8
+    return ok
+      ? { valid: true, detected: 'image/gif' }
+      : { valid: false, detected: 'mismatch', reason: 'Header file bukan GIF yang valid (GIF8).' };
   }
 
   if (mime === 'image/webp') {
@@ -163,6 +176,33 @@ export function verifyMagicBytes(
       : { valid: false, detected: 'mismatch', reason: 'Header audio MP3 tidak valid.' };
   }
 
+  if (mime === 'audio/wav' || mime === 'audio/x-wav' || mime === 'audio/wave') {
+    const ok =
+      bytes.length >= 12 &&
+      startsWithBytes(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x41 &&
+      bytes[10] === 0x56 &&
+      bytes[11] === 0x45;
+    return ok
+      ? { valid: true, detected: 'audio/wav' }
+      : { valid: false, detected: 'mismatch', reason: 'Header audio WAV tidak valid (RIFF/WAVE).' };
+  }
+
+  if (mime === 'audio/ogg' || mime === 'video/ogg') {
+    const ok = startsWithBytes(bytes, [0x4f, 0x67, 0x67, 0x53]); // OggS
+    return ok
+      ? { valid: true, detected: mime }
+      : { valid: false, detected: 'mismatch', reason: 'Header media OGG tidak valid (OggS).' };
+  }
+
+  if (mime === 'audio/webm' || mime === 'video/webm') {
+    const ok = startsWithBytes(bytes, [0x1a, 0x45, 0xdf, 0xa3]); // EBML
+    return ok
+      ? { valid: true, detected: mime }
+      : { valid: false, detected: 'mismatch', reason: 'Header media WebM tidak valid (EBML).' };
+  }
+
   if (mime === 'video/mp4' || mime === 'audio/mp4') {
     const isFtyp =
       bytes.length >= 8 &&
@@ -171,8 +211,19 @@ export function verifyMagicBytes(
       bytes[6] === 0x79 &&
       bytes[7] === 0x70;
     return isFtyp
-      ? { valid: true, detected: 'video/mp4' }
+      ? { valid: true, detected: mime }
       : { valid: false, detected: 'mismatch', reason: 'Header container MP4 tidak valid (ftyp).' };
+  }
+
+  if (mime === 'video/quicktime' || mime === 'audio/x-m4a') {
+    const atom =
+      bytes.length >= 8
+        ? String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7])
+        : '';
+    const isValidAtom = atom === 'ftyp' || atom === 'moov' || atom === 'mdat' || atom === 'wide' || atom === 'free';
+    return isValidAtom
+      ? { valid: true, detected: mime }
+      : { valid: false, detected: 'mismatch', reason: 'Header container media Apple/MOV/M4A tidak valid.' };
   }
 
   if (TEXT_MIMES.has(mime)) {

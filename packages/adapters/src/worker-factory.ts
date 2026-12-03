@@ -49,6 +49,7 @@ import type {
 export type { AltchaChallengePayload };
 export type {
   ByokCopilotMessage,
+  ByokMediaPart,
   ByokProviderName,
   ByokProviderRuntimeConfig,
 } from './byok-ai-gateway.js';

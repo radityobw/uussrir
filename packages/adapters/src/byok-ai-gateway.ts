@@ -22,6 +22,13 @@ export interface ByokCopilotMessage {
   text: string;
 }
 
+export interface ByokMediaPart {
+  kind: 'image' | 'document' | 'audio' | 'video';
+  mimeType: string;
+  dataBase64: string;
+  filename?: string;
+}
+
 const DEFAULT_PROVIDER_MODELS: Record<ByokProviderName, string> = {
   openai: 'gpt-4o-mini',
   openrouter: 'openrouter/free',
@@ -251,6 +258,7 @@ export async function callByokCopilotText(
     systemPrompt: string;
     userMessage: string;
     history?: ByokCopilotMessage[];
+    mediaParts?: ByokMediaPart[];
     maxTokens?: number;
     preferredModel?: string;
     maxRetries?: number;
@@ -266,6 +274,7 @@ export async function callByokCopilotText(
   const maxTokens = params.maxTokens ?? 700;
   const fetchImpl = params.fetchImpl ?? ((input, init) => fetch(input, init));
   const history = (params.history ?? []).slice(-8);
+  const mediaParts = (params.mediaParts ?? []).filter((m) => m.dataBase64.length > 0);
 
   let rawText = '';
   let inputTokens = estimateTokens(`${params.systemPrompt} ${params.userMessage}`);
@@ -273,9 +282,36 @@ export async function callByokCopilotText(
 
   if (params.provider === 'anthropic') {
     const url = (params.baseUrl?.trim() || 'https://api.anthropic.com/v1/messages').replace(/\/+$/, '');
+    const anthropicMediaBlocks = mediaParts
+      .map((m) => {
+        const cleanMime = m.mimeType.split(';')[0].trim().toLowerCase();
+        if (
+          cleanMime === 'image/png' ||
+          cleanMime === 'image/jpeg' ||
+          cleanMime === 'image/webp' ||
+          cleanMime === 'image/gif'
+        ) {
+          return {
+            type: 'image',
+            source: { type: 'base64', media_type: cleanMime, data: m.dataBase64 },
+          };
+        }
+        if (cleanMime === 'application/pdf') {
+          return {
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: m.dataBase64 },
+          };
+        }
+        return null;
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    const lastUserContent =
+      anthropicMediaBlocks.length > 0
+        ? [...anthropicMediaBlocks, { type: 'text', text: params.userMessage }]
+        : params.userMessage;
     const messages = [
       ...history.map((m) => ({ role: m.role, content: m.text })),
-      { role: 'user' as const, content: params.userMessage },
+      { role: 'user' as const, content: lastUserContent },
     ];
     const res = await fetchWithTimeout(
       fetchImpl,
@@ -315,15 +351,40 @@ export async function callByokCopilotText(
       params.preferredModel?.trim() ||
       DEFAULT_PROVIDER_MODELS.gemini;
     const effectiveMaxOutputTokens = Math.max(maxTokens, 512);
-    const contents = [
+    const geminiInlineParts = mediaParts
+      .map((m) => {
+        const cleanMime = m.mimeType.split(';')[0].trim().toLowerCase();
+        if (
+          cleanMime.startsWith('image/') ||
+          cleanMime === 'application/pdf' ||
+          cleanMime.startsWith('audio/') ||
+          cleanMime.startsWith('video/')
+        ) {
+          return {
+            inlineData: {
+              mimeType: cleanMime,
+              data: m.dataBase64,
+            },
+          };
+        }
+        return null;
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    const buildGeminiContents = (includeMedia: boolean) => [
       ...history.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: m.text }],
       })),
-      { role: 'user', parts: [{ text: params.userMessage }] },
+      {
+        role: 'user',
+        parts:
+          includeMedia && geminiInlineParts.length > 0
+            ? [{ text: params.userMessage }, ...geminiInlineParts]
+            : [{ text: params.userMessage }],
+      },
     ];
 
-    const invokeGemini = async (candidateModel: string) => {
+    const invokeGemini = async (candidateModel: string, includeMedia = true) => {
       const endpoint = `${baseRoot}/${encodeURIComponent(candidateModel)}:generateContent`;
       return fetchWithTimeout(
         fetchImpl,
@@ -336,7 +397,7 @@ export async function callByokCopilotText(
           },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: params.systemPrompt }] },
-            contents,
+            contents: buildGeminiContents(includeMedia),
             generationConfig: { maxOutputTokens: effectiveMaxOutputTokens, temperature: 0.35 },
           }),
         },
@@ -373,7 +434,7 @@ export async function callByokCopilotText(
         initialFailureReason !== null ||
         (initialRes !== null &&
           (GEMINI_RETRYABLE_STATUSES.has(initialRes.status) ||
-            (initialRes.status === 400 && !explicitModel)));
+            (initialRes.status === 400 && (!explicitModel || geminiInlineParts.length > 0))));
 
       if (!canFailover && initialRes) {
         throw new Error(`HTTP_${initialRes.status}`);
@@ -465,6 +526,30 @@ export async function callByokCopilotText(
         }
       }
 
+      if (
+        !succeeded &&
+        geminiInlineParts.length > 0 &&
+        params.userMessage.trim().length > 0 &&
+        (initialRes?.status === 400 || lastHttpStatus === 400)
+      ) {
+        try {
+          const textOnlyRes = await invokeGemini(initialModel, false);
+          if (textOnlyRes.ok) {
+            const textOnlyData = (await textOnlyRes.json()) as GeminiGenerateResponse;
+            const textOnlyCand = extractGeminiCandidateText(textOnlyData);
+            if (cleanAiOutputText(textOnlyCand)) {
+              rawText = textOnlyCand;
+              inputTokens = textOnlyData.usageMetadata?.promptTokenCount ?? inputTokens;
+              outputTokens = textOnlyData.usageMetadata?.candidatesTokenCount ?? estimateTokens(rawText);
+              resolvedModel = initialModel;
+              succeeded = true;
+            }
+          }
+        } catch (err) {
+          void err;
+        }
+      }
+
       if (!succeeded) {
         throw new Error(lastErrorCode);
       }
@@ -485,16 +570,47 @@ export async function callByokCopilotText(
       headers['http-referer'] = 'https://app.uussrir.my.id';
       headers['x-title'] = 'Uus Teaching Workspace';
     }
-    const messages = [
+    const openAiImageParts = mediaParts
+      .map((m) => {
+        const cleanMime = m.mimeType.split(';')[0].trim().toLowerCase();
+        if (
+          cleanMime === 'image/png' ||
+          cleanMime === 'image/jpeg' ||
+          cleanMime === 'image/jpg' ||
+          cleanMime === 'image/webp' ||
+          cleanMime === 'image/gif'
+        ) {
+          return {
+            mimeType: cleanMime === 'image/jpg' ? 'image/jpeg' : cleanMime,
+            dataBase64: m.dataBase64,
+          };
+        }
+        return null;
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    const buildOpenAiMessages = (includeMedia: boolean) => [
       { role: 'system', content: params.systemPrompt },
       ...history.map((m) => ({ role: m.role, content: m.text })),
-      { role: 'user', content: params.userMessage },
+      {
+        role: 'user',
+        content:
+          includeMedia && openAiImageParts.length > 0
+            ? [
+                { type: 'text', text: params.userMessage },
+                ...openAiImageParts.map((m) => ({
+                  type: 'image_url',
+                  image_url: { url: `data:${m.mimeType};base64,${m.dataBase64}` },
+                })),
+              ]
+            : params.userMessage,
+      },
     ];
     const effectiveMaxTokens = params.provider === 'openrouter' ? Math.max(maxTokens, 512) : maxTokens;
     const canRetryOpenRouter =
       params.provider === 'openrouter' &&
       (resolvedModel === 'openrouter/free' || resolvedModel.endsWith(':free'));
     const maxAttempts = canRetryOpenRouter ? Math.min(3, Math.max(1, params.maxRetries ?? 2)) : 1;
+    let useOpenAiMedia = openAiImageParts.length > 0;
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       let res: Response;
@@ -510,7 +626,7 @@ export async function callByokCopilotText(
               max_tokens: effectiveMaxTokens,
               temperature: 0.35,
               ...(params.provider === 'openrouter' ? { provider: { sort: 'latency' } } : {}),
-              messages,
+              messages: buildOpenAiMessages(useOpenAiMedia),
             }),
           },
           timeoutMs
@@ -524,6 +640,21 @@ export async function callByokCopilotText(
           continue;
         }
         throw timedOut ? new Error('TIMEOUT') : err;
+      }
+
+      if (
+        canRetryOpenRouter &&
+        useOpenAiMedia &&
+        (res.status === 400 || res.status === 404 || res.status === 422) &&
+        attempt < maxAttempts - 1
+      ) {
+        if (attempt === maxAttempts - 2 && params.userMessage.trim().length > 120) {
+          useOpenAiMedia = false;
+        }
+        if (!params.fetchImpl) {
+          await sleepMs(250);
+        }
+        continue;
       }
 
       if (canRetryOpenRouter && OPENROUTER_RETRYABLE_STATUSES.has(res.status) && attempt < maxAttempts - 1) {

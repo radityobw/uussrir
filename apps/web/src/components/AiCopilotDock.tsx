@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  Copy,
   FileAudio,
   FileText,
   Maximize2,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ApiProblemError,
   chatAiCopilotApi,
   completeUploadApi,
   confirmAiWorkflowApi,
@@ -109,6 +111,7 @@ interface ChatAttachment {
   previewUrl?: string;
   file?: File;
   fileId?: string;
+  extractedTextHint?: string;
   stage?: 'queued' | 'uploading' | 'refining' | 'complete';
 }
 
@@ -146,10 +149,70 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function inferMimeTypeFromFile(file: File, kind: MediaKind): string {
+  const raw = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (raw && raw !== 'application/octet-stream') {
+    return raw;
+  }
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  switch (ext) {
+    case 'png':
+      return 'image/png';
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'pdf':
+      return 'application/pdf';
+    case 'docx':
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    case 'xlsx':
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    case 'pptx':
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    case 'csv':
+      return 'text/csv';
+    case 'txt':
+      return 'text/plain';
+    case 'md':
+      return 'text/markdown';
+    case 'json':
+      return 'application/json';
+    case 'mp3':
+      return 'audio/mpeg';
+    case 'wav':
+      return 'audio/wav';
+    case 'm4a':
+      return 'audio/mp4';
+    case 'ogg':
+      return kind === 'video' ? 'video/ogg' : 'audio/ogg';
+    case 'webm':
+      return kind === 'video' ? 'video/webm' : 'audio/webm';
+    case 'mp4':
+      return kind === 'audio' ? 'audio/mp4' : 'video/mp4';
+    case 'mov':
+      return 'video/quicktime';
+    default:
+      if (kind === 'image') return 'image/png';
+      if (kind === 'audio') return 'audio/mpeg';
+      if (kind === 'video') return 'video/mp4';
+      return 'application/pdf';
+  }
+}
+
 function detectMediaKind(file: File): MediaKind {
-  if (file.type.startsWith('image/')) return 'image';
-  if (file.type.startsWith('video/')) return 'video';
-  if (file.type.startsWith('audio/')) return 'audio';
+  const raw = (file.type || '').toLowerCase();
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (raw.startsWith('image/') || ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'webp' || ext === 'gif') {
+    return 'image';
+  }
+  if (raw.startsWith('video/') || ext === 'mp4' || ext === 'mov') return 'video';
+  if (raw.startsWith('audio/') || ext === 'mp3' || ext === 'wav' || ext === 'm4a' || ext === 'ogg' || ext === 'webm') {
+    return 'audio';
+  }
   return 'document';
 }
 
@@ -164,7 +227,40 @@ function toUploadCategory(
   if (ext === 'docx' || ext === 'xlsx' || ext === 'csv' || ext === 'pptx' || ext === 'txt' || ext === 'zip') {
     return ext;
   }
+  if (ext === 'md' || ext === 'json') {
+    return 'txt';
+  }
   return 'pdf';
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+async function extractClientTextHintIfPlain(file: File, mimeType: string): Promise<string | undefined> {
+  if (file.size > 512 * 1024) return undefined;
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const isPlain =
+    mimeType === 'text/plain' ||
+    mimeType === 'text/csv' ||
+    mimeType === 'text/markdown' ||
+    mimeType === 'application/json' ||
+    ext === 'txt' ||
+    ext === 'csv' ||
+    ext === 'md' ||
+    ext === 'json';
+  if (!isPlain) return undefined;
+  try {
+    const txt = (await file.text()).trim();
+    return txt ? txt.slice(0, 14000) : undefined;
+  } catch (err) {
+    void err;
+    return undefined;
+  }
 }
 
 function getFriendlyActionTitle(toolName: string): string {
@@ -443,7 +539,18 @@ function fromApiSession(dto: AiChatSessionDto, existingLocal?: ChatRoomSession):
                     : m.role === 'assistant'
                       ? localMatch?.tierBadge ?? 'Info Asisten'
                       : undefined,
-            attachments: localMatch?.attachments,
+            attachments:
+              localMatch?.attachments ??
+              m.attachments?.map((a, idx) => ({
+                id: `srv-att-${m.id}-${idx}`,
+                fileId: a.fileId,
+                kind: a.kind,
+                filename: a.filename,
+                mimeType: a.mimeType,
+                sizeBytes: a.sizeBytes,
+                extractedTextHint: a.extractedTextHint,
+                stage: 'complete' as const,
+              })),
             citations:
               m.meta?.actionRoute
                 ? [{ label: getRouteLinkLabel(m.meta.actionRoute as RoutePath), route: m.meta.actionRoute as RoutePath }]
@@ -480,10 +587,12 @@ function toApiMessages(messages: ChatMessage[]): AiChatSessionMessageDto[] {
               ? 'selesai'
               : undefined,
     attachments: m.attachments?.map((a) => ({
+      fileId: a.fileId,
       filename: a.filename,
       mimeType: a.mimeType,
       kind: a.kind,
       sizeBytes: a.sizeBytes,
+      extractedTextHint: a.extractedTextHint,
     })),
     meta: m.citations?.[0]?.route ? { actionRoute: m.citations[0].route } : undefined,
   }));
@@ -776,6 +885,9 @@ export function AiCopilotDock({
   const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
   const [editingRoomTitle, setEditingRoomTitle] = useState('');
   const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingMessageText, setEditingMessageText] = useState('');
   const [pendingWorkflow, setPendingWorkflow] = useState<{
     id: string;
     toolName: string;
@@ -787,6 +899,7 @@ export function AiCopilotDock({
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? rooms[0];
   const messages = activeRoom.messages;
   const syncTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const serverSyncedRef = useRef(false);
 
   const persistRoomsLocal = useCallback((nextRooms: ChatRoomSession[], nextActiveId: string) => {
@@ -895,6 +1008,8 @@ export function AiCopilotDock({
     setActiveRoomId(created.id);
     setPendingWorkflow(null);
     setUndoItem(null);
+    setEditingMessageId(null);
+    setEditingMessageText('');
     setSessionDrawerOpen(false);
   };
 
@@ -904,6 +1019,8 @@ export function AiCopilotDock({
     setUndoItem(null);
     setEditingRoomId(null);
     setConfirmDeleteRoomId(null);
+    setEditingMessageId(null);
+    setEditingMessageText('');
     setSessionDrawerOpen(false);
   };
 
@@ -964,6 +1081,8 @@ export function AiCopilotDock({
     });
     setPendingWorkflow(null);
     setUndoItem(null);
+    setEditingMessageId(null);
+    setEditingMessageText('');
   };
 
   const listEndRef = useRef<HTMLDivElement>(null);
@@ -997,6 +1116,9 @@ export function AiCopilotDock({
       if (syncTimerRef.current) {
         window.clearTimeout(syncTimerRef.current);
       }
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
       for (const url of objectUrlsRef.current) {
         URL.revokeObjectURL(url);
       }
@@ -1029,13 +1151,14 @@ export function AiCopilotDock({
         continue;
       }
       const kind = detectMediaKind(file);
+      const mimeType = inferMimeTypeFromFile(file, kind);
       const previewUrl = URL.createObjectURL(file);
       objectUrlsRef.current.push(previewUrl);
       nextItems.push({
         id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         kind,
         filename: file.name,
-        mimeType: file.type || 'application/octet-stream',
+        mimeType,
         sizeBytes: Math.max(1, file.size),
         previewUrl,
         file,
@@ -1130,9 +1253,52 @@ export function AiCopilotDock({
     ]);
   };
 
-  const runCopilotRequest = async (promptText: string, requestedTool?: string, simulatedTier?: 0 | 1 | 2 | 3) => {
+  const handleCopyMessage = async (msgId: string, rawText: string) => {
+    const textToCopy = rawText.trim();
+    if (!textToCopy) return;
+    let copied = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+        copied = true;
+      }
+    } catch (err) {
+      void err;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = textToCopy;
+        ta.setAttribute('readonly', 'true');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (err) {
+        void err;
+      }
+    }
+    if (copied) {
+      setCopiedMessageId(msgId);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedMessageId((prev) => (prev === msgId ? null : prev));
+      }, 2000);
+    }
+  };
+
+  const runCopilotRequest = async (
+    promptText: string,
+    requestedTool?: string,
+    simulatedTier?: 0 | 1 | 2 | 3,
+    options?: { replaceFromIndex?: number; overrideAttachments?: ChatAttachment[] }
+  ) => {
     const clean = promptText.trim();
-    const attachedNow = [...stagedAttachments];
+    const isReplace = typeof options?.replaceFromIndex === 'number' && options.replaceFromIndex >= 0;
+    const baseMessages = isReplace ? messages.slice(0, options!.replaceFromIndex!) : messages;
+    const attachedNow = options?.overrideAttachments ? [...options.overrideAttachments] : [...stagedAttachments];
     if ((!clean && attachedNow.length === 0) || sending) return;
 
     const controller = new AbortController();
@@ -1150,22 +1316,28 @@ export function AiCopilotDock({
       `Membaca konteks halaman ${contextLabel}`,
       ...(activeSourceNames.length > 0 ? [`Konteks aktif: ${activeSourceNames.join(', ')}`] : []),
       `Gaya: ${activeModelLabel} | Kedalaman: ${selectedEffort}`,
-      ...(attachedNow.length > 0 ? [`Menyiapkan ${attachedNow.length} lampiran & menyamarkan data siswa`] : []),
+      ...(attachedNow.length > 0 ? [`Membaca ${attachedNow.length} lampiran & menyamarkan data siswa`] : []),
       requestedTool ? `Memeriksa aksi: ${getFriendlyActionTitle(requestedTool)}` : 'Menyusun jawaban sesuai aturan sekolah',
     ];
 
     setAttachError(null);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: userMessageId,
-        role: 'user',
-        text: clean,
-        attachments: attachedNow.length > 0 ? attachedNow.map((a) => ({ ...a, stage: 'complete' })) : undefined,
-      },
-    ]);
-    setInput('');
-    setStagedAttachments([]);
+    if (isReplace) {
+      setEditingMessageId(null);
+      setEditingMessageText('');
+      setPendingWorkflow(null);
+      setUndoItem(null);
+    }
+    const newUserMessage: ChatMessage = {
+      id: userMessageId,
+      role: 'user',
+      text: clean,
+      attachments: attachedNow.length > 0 ? attachedNow.map((a) => ({ ...a, stage: 'complete' })) : undefined,
+    };
+    setMessages([...baseMessages, newUserMessage]);
+    if (!isReplace) {
+      setInput('');
+      setStagedAttachments([]);
+    }
     setSending(true);
     setActiveTrace({
       toolLabel: requestedTool ? getFriendlyActionTitle(requestedTool) : 'Memproses ruang kerja Ibu Uus',
@@ -1175,8 +1347,13 @@ export function AiCopilotDock({
 
     try {
       const uploadedMeta: AiChatAttachmentInput[] = [];
+      const updatedUserAttachments: ChatAttachment[] = [];
       for (const att of attachedNow) {
         let fileId = att.fileId;
+        let extractedTextHint = att.extractedTextHint;
+        if (!extractedTextHint && att.file) {
+          extractedTextHint = await extractClientTextHintIfPlain(att.file, att.mimeType);
+        }
         if (att.file && !fileId) {
           const init = await initUploadApi({
             filename: att.filename,
@@ -1186,24 +1363,38 @@ export function AiCopilotDock({
           });
           await uploadFileToPresignedUrl(init.putUrl, att.file, att.mimeType, init.fileId);
           const headerSlice = new Uint8Array(await att.file.slice(0, 4096).arrayBuffer());
-          const sampleBase64 = btoa(String.fromCharCode(...headerSlice));
+          const sampleBase64 = uint8ToBase64(headerSlice);
           await completeUploadApi({
             fileId: init.fileId,
             objectKey: init.objectKey,
             sampleBase64,
+            ...(extractedTextHint ? { extractedText: extractedTextHint } : {}),
           });
           fileId = init.fileId;
         }
+        updatedUserAttachments.push({
+          ...att,
+          fileId,
+          extractedTextHint,
+          stage: 'complete',
+        });
         uploadedMeta.push({
           fileId,
           filename: att.filename,
           mimeType: att.mimeType,
           kind: att.kind,
           sizeBytes: att.sizeBytes,
+          ...(extractedTextHint ? { extractedTextHint } : {}),
         });
       }
 
-      const recentHistory = messages
+      if (updatedUserAttachments.length > 0) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === userMessageId ? { ...m, attachments: updatedUserAttachments } : m))
+        );
+      }
+
+      const recentHistory = baseMessages
         .filter((m) => m.id !== 'welcome-1' && m.text.trim().length > 0)
         .slice(-6)
         .map((m) => ({
@@ -1299,9 +1490,23 @@ export function AiCopilotDock({
       if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
         return;
       }
+      const elapsedSec = Math.max(0.2, Number(((Date.now() - traceStart) / 1000).toFixed(1)));
+      if (err instanceof ApiProblemError && err.status >= 400) {
+        setAttachError(err.message);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            tierBadge: 'Gagal Memproses',
+            callChip: { label: 'Perlu Periksa Berkas atau Permintaan', status: 'error', durationSec: elapsedSec },
+            text: err.message,
+          },
+        ]);
+        return;
+      }
       // Fallback preview mode when backend API on :8080 is not running in this local session
       setPreviewMode(true);
-      const elapsedSec = Math.max(0.2, Number(((Date.now() - traceStart) / 1000).toFixed(1)));
       const lowerClean = clean.toLowerCase();
       const effectiveTier =
         simulatedTier ??
@@ -1788,7 +1993,7 @@ export function AiCopilotDock({
 
         <TabTransition activeKey={activeRoom.id}>
         <div className="space-y-3 pt-1">
-          {messages.map((msg) => (
+          {messages.map((msg, msgIndex) => (
             <div
               key={msg.id}
               className={`min-w-0 overflow-hidden break-words rounded-2xl p-3.5 text-sm leading-relaxed ${
@@ -1854,7 +2059,92 @@ export function AiCopilotDock({
                 </div>
               )}
 
-              {msg.text && <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>}
+              {msg.role === 'user' && editingMessageId === msg.id ? (
+                <div className="space-y-2">
+                  <textarea
+                    value={editingMessageText}
+                    onChange={(e) => setEditingMessageText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        if (!sending && (editingMessageText.trim() || (msg.attachments?.length ?? 0) > 0)) {
+                          void runCopilotRequest(editingMessageText, undefined, undefined, {
+                            replaceFromIndex: msgIndex,
+                            overrideAttachments: msg.attachments ?? [],
+                          });
+                        }
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingMessageId(null);
+                        setEditingMessageText('');
+                      }
+                    }}
+                    rows={3}
+                    aria-label="Ubah teks permintaan untuk dikirim ulang"
+                    className="w-full min-w-0 rounded-xl border border-[#C4B7A0] bg-white p-2.5 text-sm text-[#1E293B] focus:border-[#C79A3A] focus:outline-none"
+                  />
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMessageId(null);
+                        setEditingMessageText('');
+                      }}
+                      className="cursor-pointer rounded-lg border border-white/30 bg-white/10 px-2.5 py-1 text-xs font-medium text-white hover:bg-white/20"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sending || (!editingMessageText.trim() && (msg.attachments?.length ?? 0) === 0)}
+                      onClick={() =>
+                        void runCopilotRequest(editingMessageText, undefined, undefined, {
+                          replaceFromIndex: msgIndex,
+                          overrideAttachments: msg.attachments ?? [],
+                        })
+                      }
+                      className="cursor-pointer rounded-lg bg-[#C79A3A] px-3 py-1 text-xs font-bold text-[#0D3B66] transition-colors hover:bg-[#D8AD4E] disabled:cursor-not-allowed disabled:opacity-55"
+                    >
+                      Kirim Ulang
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                msg.text && <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
+              )}
+
+              {msg.role === 'user' && editingMessageId !== msg.id && (
+                <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-white/15 pt-1.5">
+                  {msg.text && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMessage(msg.id, msg.text)}
+                      aria-label="Salin pesan"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/12 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
+                    >
+                      {copiedMessageId === msg.id ? (
+                        <Check className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <Copy className="h-3 w-3 shrink-0" />
+                      )}
+                      <span>{copiedMessageId === msg.id ? 'Disalin' : 'Salin'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => {
+                      setEditingMessageId(msg.id);
+                      setEditingMessageText(msg.text);
+                    }}
+                    aria-label="Edit teks untuk kirim ulang"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/12 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Pencil className="h-3 w-3 shrink-0" />
+                    <span>Edit</span>
+                  </button>
+                </div>
+              )}
 
               {msg.citations && msg.citations.length > 0 && (
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -1872,18 +2162,37 @@ export function AiCopilotDock({
                 </div>
               )}
 
-              {msg.role === 'assistant' && msg.id !== 'welcome-1' && (
-                <div className="mt-2.5 border-t border-[#E2D9C8]/70 pt-2">
-                  <PeekRating
-                    value={msg.rating ?? 0}
-                    onChange={(level) =>
-                      setMessages((prev) =>
-                        prev.map((m) => (m.id === msg.id ? { ...m, rating: level } : m))
-                      )
-                    }
-                    labels={['Kurang pas', 'Lumayan', 'Cukup jelas', 'Membantu', 'Sangat tepat']}
-                    caption="Kesesuaian:"
-                  />
+              {msg.role === 'assistant' && (msg.id !== 'welcome-1' || Boolean(msg.text)) && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2D9C8]/70 pt-2">
+                  {msg.id !== 'welcome-1' ? (
+                    <PeekRating
+                      value={msg.rating ?? 0}
+                      onChange={(level) =>
+                        setMessages((prev) =>
+                          prev.map((m) => (m.id === msg.id ? { ...m, rating: level } : m))
+                        )
+                      }
+                      labels={['Kurang pas', 'Lumayan', 'Cukup jelas', 'Membantu', 'Sangat tepat']}
+                      caption="Kesesuaian:"
+                    />
+                  ) : (
+                    <span />
+                  )}
+                  {msg.text && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMessage(msg.id, msg.text)}
+                      aria-label="Salin teks jawaban"
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#E2D9C8] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0D3B66] transition-colors hover:border-[#0D3B66]/40 hover:bg-[#F6E8D2]/50"
+                    >
+                      {copiedMessageId === msg.id ? (
+                        <Check className="h-3 w-3 shrink-0 text-[#5F8F72]" />
+                      ) : (
+                        <Copy className="h-3 w-3 shrink-0 text-[#0D3B66]" />
+                      )}
+                      <span>{copiedMessageId === msg.id ? 'Disalin' : 'Salin'}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -2079,7 +2388,7 @@ export function AiCopilotDock({
               name="aiAttachDoc"
               ref={docInputRef}
               type="file"
-              accept=".pdf,.docx,.pptx,.xlsx,.csv,.txt"
+              accept=".pdf,.docx,.pptx,.xlsx,.csv,.txt,.md,.json"
               multiple
               className="hidden"
               onChange={(e) => {
